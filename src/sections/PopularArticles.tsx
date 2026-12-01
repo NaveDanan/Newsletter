@@ -3,6 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Heart, Message01Icon, Share02Icon } from "@hugeicons/core-free-icons";
 import { useLocale } from '@/contexts/LocaleContext';
 import type { Newsletter } from '../types/newsletter';
+import { BadgeOverlay } from '@/components/editions/BadgeOverlay';
 
 interface PopularArticlesProps {
   newsletters: Newsletter[];
@@ -78,7 +79,8 @@ export const PopularArticles = memo(function PopularArticles({ newsletters, onAr
                   </span>
                 </div>
               </div>
-              <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-card-alt)]">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-card-alt)]">
+                {article.edition === 'onprem' ? <BadgeOverlay badgeIds={article.badges} size="sm" className="top-1 left-1 right-1 justify-end gap-1 [&>div]:size-6 [&>div]:p-0.5 [&>div]:rounded-md" /> : null}
                 <img
                   loading="lazy"
                   decoding="async"

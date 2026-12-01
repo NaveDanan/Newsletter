@@ -11,6 +11,7 @@ import { stripCommentFormatting } from '@/lib/comment-formatting';
 import { cn } from '@/lib/utils';
 import { NewsletterPollCard } from '@/components/newsletter/NewsletterPollCard';
 import { NewsletterEventCard } from '@/components/newsletter/NewsletterEventCard';
+import { BadgeOverlay } from '@/components/editions/BadgeOverlay';
 import type { PocketBaseUser } from '@/lib/pocketbase/client';
 import type { Newsletter, NewsletterComment } from '../types/newsletter';
 import '../components/editor/EditorStyles.css';
@@ -175,6 +176,7 @@ export function NewsletterViewer({
               className="h-full w-full object-cover"
             />
             <div className="absolute inset-0 bg-linear-to-t/srgb from-black/50 via-transparent to-transparent pointer-events-none" />
+            {newsletter.edition === 'onprem' ? <BadgeOverlay badgeIds={newsletter.badges} size="md" showNames className="top-4" /> : null}
           </div>
         )}
 

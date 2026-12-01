@@ -1,3 +1,5 @@
+import type { NewsletterEdition } from './onprem';
+
 export interface NewsletterComment {
   id: string;
   authorId: string;
@@ -86,6 +88,9 @@ export interface Newsletter {
   commentItems: NewsletterComment[];
   poll?: NewsletterPoll | null;
   event?: NewsletterEvent | null;
+  edition: NewsletterEdition;
+  /** On-Prem division/field badge ids, at most two. */
+  badges: string[];
 }
 
 export interface NewsletterFormData {
@@ -99,4 +104,6 @@ export interface NewsletterFormData {
   publishedAt?: string;
   poll?: NewsletterPoll | null;
   event?: NewsletterEvent | null;
+  edition?: NewsletterEdition;
+  badges?: string[];
 }

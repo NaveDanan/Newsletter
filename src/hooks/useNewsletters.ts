@@ -221,6 +221,8 @@ export function useNewsletters({ currentUser, currentUserRole, enabled = true, a
         coverImage: data.coverImage ?? '',
         tags: data.tags ?? [],
         status: 'draft',
+        edition: data.edition ?? 'internet',
+        badges: data.badges ?? [],
       };
       const created = await createNewsletter(draftData, {
         createdById: currentUser?.id,

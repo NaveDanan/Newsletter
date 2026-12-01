@@ -13,3 +13,4 @@ export const MigratePage = lazyComponent(() => import('@/sections/MigratePage').
 export const CommunityPage = lazyComponent(() => import('@/sections/community/CommunityPage').then((module) => ({ default: module.CommunityPage })));
 
 export const AboutPage = lazyComponent(() => import('@/sections/AboutPage').then((module) => ({ default: module.AboutPage })));
+export const OnPremPageView = lazyComponent(() => import('@/sections/onprem/OnPremPageView').then((module) => ({ default: module.OnPremPageView })));

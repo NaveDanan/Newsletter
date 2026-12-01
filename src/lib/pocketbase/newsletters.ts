@@ -5,6 +5,7 @@ import { cachedRead, peekRead, readCache, readScope, invalidateReads } from './r
 import { readStoredArticle, storePublicArticle, forgetStoredArticle } from '@/lib/article-store';
 import { extractExcerpt, calculateReadTime } from '../newsletters';
 import { inferNewsletterTextAlignment, normalizeNewsletterTextAlignment } from '../newsletter-alignment';
+import { normalizeEdition } from '../editions';
 import type {
   Newsletter,
   NewsletterComment,
@@ -183,6 +184,8 @@ function buildNewsletterCorePayload(data: NewsletterFormData) {
     poll: data.poll ?? null,
     event: data.event ? eventWithUtcDates(data.event) : null,
     ...(data.publishedAt ? { publishedAt: data.publishedAt } : {}),
+    ...(data.edition ? { edition: data.edition } : {}),
+    ...(data.badges ? { badges: data.badges.slice(0, 2) } : {}),
   };
 }
 
@@ -281,6 +284,8 @@ export function mapPBRecordToNewsletter(record: RecordModel): Newsletter {
     commentItems,
     poll: normalizePoll(record['poll']),
     event: normalizeEvent(record['event']),
+    edition: normalizeEdition(record['edition']),
+    badges: Array.isArray(record['badges']) ? (record['badges'] as unknown[]).filter((id): id is string => typeof id === 'string').slice(0, 2) : [],
   };
 }
 
@@ -365,7 +370,7 @@ export function prefetchNewsletter(id: string): void {
 
 export function invalidateNewsletterReads(): void {
   invalidateReads();
-  try { sessionStorage.removeItem(SESSION_KEY + readScope()); sessionStorage.removeItem('newsletter:public-feed:v2:' + readScope()); } catch { /* Optional storage. */ }
+  try { sessionStorage.removeItem(SESSION_KEY + readScope()); sessionStorage.removeItem('newsletter:public-feed:v2:' + readScope()); sessionStorage.removeItem('newsletter:public-feed:v2:onprem:' + readScope()); } catch { /* Optional storage. */ }
 }
 
 function rememberMutatedNewsletter(record: RecordModel, scope: string): Newsletter {

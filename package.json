@@ -20,7 +20,7 @@
     "test:browser-notifications": "node --test tests/scripts/browser-notifications.test.mjs",
     "test:sso": "node --test tests/scripts/sso.test.mjs",
     "test:sso-api": "node tests/scripts/sso-api.mjs",
-    "test:regressions": "node --test tests/scripts/appearance-provider.test.mjs tests/scripts/navigation.test.mjs tests/scripts/site-cache.test.mjs tests/scripts/community-rich-text.test.cjs tests/scripts/community-mention.test.cjs tests/scripts/community-comment-addons.test.mjs tests/scripts/notification-preview.test.mjs",
+    "test:regressions": "node --test tests/scripts/appearance-provider.test.mjs tests/scripts/navigation.test.mjs tests/scripts/site-cache.test.mjs tests/scripts/community-rich-text.test.cjs tests/scripts/community-mention.test.cjs tests/scripts/community-comment-addons.test.mjs tests/scripts/notification-preview.test.mjs tests/scripts/editions.test.mjs",
     "docker:build": "node scripts/build-docker-image.mjs",
     "test:docker-api": "node scripts/test-docker-api.mjs",
     "pb:setup-collections": "node scripts/setup-pocketbase-collections.mjs",

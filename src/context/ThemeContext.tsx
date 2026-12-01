@@ -80,6 +80,8 @@ export interface ThemeContextType {
   accentKey: AccentKey;
   customHex: string;
   setAccentColor: (presetKey: AccentKey, customHex?: string) => void;
+  /** A page-scoped accent (the On-Prem edition's) shown instead of the personal one; never saved. */
+  setAccentOverride: (hex: string | null) => void;
 }
 
 export const ThemeContext = createContext<ThemeContextType | undefined>(undefined);

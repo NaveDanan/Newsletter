@@ -200,47 +200,48 @@ finish() {
 
 run_wizard() {
 
-# Newsletter on MMEMS: safe version upgrade.
-# Every upgrade takes a PocketBase backup, copies it off the cluster, checks the
-# new image can be pulled, and only then changes the deployment. Afterwards it
-# compares every table's row count with the pre-upgrade snapshot.
+# Newsletter: safe version upgrade for a Kubernetes + ArgoCD install.
+# Standalone: needs only kubectl access, no source code or git. You update the
+# image tag in your values.yaml and sync ArgoCD yourself; the wizard backs up
+# the data before, and checks afterwards that no table lost rows.
 #
-# Run from a checkout of this repo (branch gantt-editor) on a machine with
-# kubectl access to MMEMS:   bash deploy/mmems/upgrade-wizard.sh
+#   bash upgrade-wizard.sh
+#
+# Settings are remembered in ./.newsletter-upgrade.env next to the script.
 
 TOTAL_STAGES=8
-REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-ENV_FILE="$REPO_ROOT/deploy/mmems/.upgrade-wizard.env"
-VALUES_FILE="$REPO_ROOT/helm/newsletter/values.mmems.yaml"
-REGISTRY_REPO="artifactory.rafael.co.il/mems-docker-local-ww/danan/newsletter"
+ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.newsletter-upgrade.env"
 STAMP=$(date -u +%Y%m%dt%H%M%Sz)
 
 die() { warn "$1"; printf '\n  %sStopped. Nothing after this point was changed.%s\n\n' "$BOLD" "$RESET"; exit 1; }
 k() { kubectl -n "$NL_NAMESPACE" "$@" 2>/dev/null; }
-running_pod() {
-  k get pods -l app.kubernetes.io/name=newsletter \
-    -o jsonpath='{range .items[?(@.status.phase=="Running")]}{.metadata.name}{"\n"}{end}' | head -n1
+pod_lines() {
+  k get pods -l "app.kubernetes.io/instance=$NL_RELEASE" \
+    -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.status.containerStatuses[0].ready} {.spec.containers[0].image}{"\n"}{end}'
 }
+running_pod() { pod_lines | awk '$2=="Running" && $3=="true"{print $1}' | head -n1; }
 # Row count of every app table in data.db, one "table count" per line.
 row_counts() {
   k exec "$1" -- sh -c 'for t in $(sqlite3 /pb_data/data.db "select name from sqlite_master where type='"'"'table'"'"' and name not like '"'"'sqlite_%'"'"' and name not like '"'"'\_%'"'"' escape '"'"'\'"'"' order by name"); do echo "$t $(sqlite3 /pb_data/data.db "select count(*) from \"$t\"")"; done'
 }
 
-banner "Newsletter on MMEMS: safe upgrade"
+banner "Newsletter: safe upgrade"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
 stage "Cluster access"
-say "Where is the kubeconfig for the MMEMS cluster?"
-ask NL_KUBECONFIG "kubeconfig path (e.g. ~/.kube/nj-sync-config):"
-NL_KUBECONFIG="${NL_KUBECONFIG/#\~/$HOME}"
+command -v kubectl >/dev/null || die "kubectl is not installed on this machine."
+ask NL_KUBECONFIG "kubeconfig path (Enter for the default ~/.kube/config):"
+NL_KUBECONFIG="${NL_KUBECONFIG:-$HOME/.kube/config}"; NL_KUBECONFIG="${NL_KUBECONFIG/#\~/$HOME}"
 [[ -f "$NL_KUBECONFIG" ]] || die "No file at $NL_KUBECONFIG"
 write_env NL_KUBECONFIG "$NL_KUBECONFIG"
 export KUBECONFIG="$NL_KUBECONFIG"
-ask NL_NAMESPACE "Namespace [newsletter]:"
-NL_NAMESPACE=${NL_NAMESPACE:-newsletter}
-write_env NL_NAMESPACE "$NL_NAMESPACE"
+ask NL_NAMESPACE "Namespace (usually newsletter):"
+NL_NAMESPACE=${NL_NAMESPACE:-newsletter}; write_env NL_NAMESPACE "$NL_NAMESPACE"
+ask NL_RELEASE "Helm release / Deployment name (usually newsletter):"
+NL_RELEASE=${NL_RELEASE:-newsletter}; write_env NL_RELEASE "$NL_RELEASE"
+k get deploy "$NL_RELEASE" >/dev/null || die "No Deployment $NL_RELEASE in namespace $NL_NAMESPACE."
 POD=$(running_pod)
-[[ -n "$POD" ]] || die "No running newsletter pod in namespace $NL_NAMESPACE."
+[[ -n "$POD" ]] || die "No ready newsletter pod in namespace $NL_NAMESPACE."
 CURRENT_IMAGE=$(k get pod "$POD" -o jsonpath='{.spec.containers[0].image}')
 say "Running pod:   $POD"
 say "Current image: $CURRENT_IMAGE"
@@ -250,49 +251,58 @@ pause
 stage "Data-safety checks"
 say "These settings are what keep the database across upgrades."
 ok=1
-recreate=$(k get deploy newsletter -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="POCKETBASE_RECREATE_COLLECTIONS")].value}')
+recreate=$(k get deploy "$NL_RELEASE" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="POCKETBASE_RECREATE_COLLECTIONS")].value}')
 [[ "$recreate" == "0" ]] && say "✓ POCKETBASE_RECREATE_COLLECTIONS=0 (schema is merged, never rebuilt)" \
-  || { warn "POCKETBASE_RECREATE_COLLECTIONS is '$recreate'; it must be 0"; ok=0; }
-grep -q 'pocketbaseRecreateCollections: false' "$VALUES_FILE" && say "✓ values.mmems.yaml keeps pocketbaseRecreateCollections: false" \
-  || { warn "values.mmems.yaml does not set pocketbaseRecreateCollections: false"; ok=0; }
-keep=$(k get pvc newsletter-pb-data -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}')
-[[ "$keep" == "keep" ]] && say "✓ PVC newsletter-pb-data is kept by Helm" || { warn "PVC newsletter-pb-data lacks helm.sh/resource-policy: keep"; ok=0; }
-pv=$(k get pvc newsletter-pb-data -o jsonpath='{.spec.volumeName}')
-reclaim=$(kubectl get pv "$pv" -o jsonpath='{.spec.persistentVolumeReclaimPolicy}' 2>/dev/null)
-[[ "$reclaim" == "Retain" ]] && say "✓ Volume $pv reclaim policy is Retain" || { warn "Volume reclaim policy is '$reclaim', expected Retain"; ok=0; }
-k exec "$POD" -- df -h /pb_data | tail -n1 | awk '{print "  • /pb_data used "$3" of "$2" ("$5"); a backup needs about the size of the database"}'
-(( ok )) || die "Fix the items above before upgrading."
+  || { warn "POCKETBASE_RECREATE_COLLECTIONS is '$recreate'; set env.pocketbaseRecreateCollections: false"; ok=0; }
+PVC=$(k get deploy "$NL_RELEASE" -o jsonpath='{.spec.template.spec.volumes[?(@.persistentVolumeClaim)].persistentVolumeClaim.claimName}')
+if [[ -z "$PVC" ]]; then
+  warn "The pod does not use a PersistentVolumeClaim; data would not survive a restart."; ok=0
+else
+  say "✓ Data volume claim: $PVC"
+  keep=$(k get pvc "$PVC" -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}')
+  [[ "$keep" == "keep" ]] && say "✓ Helm keeps $PVC even if the release is removed" \
+    || warn "$PVC lacks helm.sh/resource-policy: keep (safe for upgrades, but set it to be sure)"
+  pv=$(k get pvc "$PVC" -o jsonpath='{.spec.volumeName}')
+  reclaim=$(kubectl get pv "$pv" -o jsonpath='{.spec.persistentVolumeReclaimPolicy}' 2>/dev/null || true)
+  [[ "$reclaim" == "Retain" ]] && say "✓ Volume reclaim policy is Retain" \
+    || warn "Volume reclaim policy is '${reclaim:-unknown}'; Retain is safer"
+fi
+k exec "$POD" -- df -h /pb_data | tail -n1 | awk '{print "  • /pb_data used "$3" of "$2" ("$5"); a backup needs about as much free space as the database"}'
+(( ok )) || die "Fix the items marked ⚠ above before upgrading."
 pause
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
 stage "Choose the new version"
-say "Use the tag you pushed to Artifactory, in the format"
-note "<VERSION>-nightly-<ddmmyyyy>-<HH-mm>-<7-char commit>, e.g. 1.0.34-nightly-15122026-09-30-dc7e819"
+IMAGE_REPO="${CURRENT_IMAGE%:*}"
+say "Image repository: $IMAGE_REPO"
+note "Load the new image into that registry first. Tag format, e.g. 1.0.34-nightly-15122026-09-30-dc7e819"
 ask NEW_TAG "New image tag:"
-[[ "$NEW_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly-[0-9]{8}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7}$ ]] || die "'$NEW_TAG' does not match the tag format."
-NEW_IMAGE="$REGISTRY_REPO:$NEW_TAG"
+[[ -n "$NEW_TAG" && "$NEW_TAG" != *[[:space:]:/]* ]] || die "'$NEW_TAG' is not a valid tag."
+NEW_IMAGE="$IMAGE_REPO:$NEW_TAG"
 [[ "$NEW_IMAGE" == "$CURRENT_IMAGE" ]] && die "That tag is already running."
 say "Checking that each node can pull $NEW_TAG (the running site is untouched)..."
+SECRETS=$(k get deploy "$NL_RELEASE" -o jsonpath='{range .spec.template.spec.imagePullSecrets[*]}{"{\"name\":\""}{.name}{"\"},"}{end}')
+SECRETS="[${SECRETS%,}]"
 for node in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
   probe="newsletter-pull-check-$RANDOM"
   k run "$probe" --image="$NEW_IMAGE" --restart=Never --image-pull-policy=Always --command \
-    --overrides="{\"spec\":{\"nodeName\":\"$node\",\"imagePullSecrets\":[{\"name\":\"nave-pull-secret\"}]}}" -- true >/dev/null
-  phase=""
+    --overrides="{\"spec\":{\"nodeName\":\"$node\",\"imagePullSecrets\":$SECRETS}}" -- true >/dev/null
+  phase=""; reason=""
   for _ in $(seq 60); do
     phase=$(k get pod "$probe" -o jsonpath='{.status.phase}')
     reason=$(k get pod "$probe" -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}')
-    [[ "$phase" == Succeeded || "$phase" == Failed || "$reason" == *ImagePull* || "$reason" == ErrImageNeverPull ]] && break
+    [[ "$phase" == Succeeded || "$phase" == Failed || "$reason" == *ImagePull* || "$reason" == InvalidImageName ]] && break
     sleep 5
   done
   k delete pod "$probe" --wait=false >/dev/null || true
-  [[ "$phase" == Succeeded ]] && say "✓ $node pulled the image" || die "$node could not pull $NEW_IMAGE (${reason:-$phase}). Check the tag in Artifactory and nave-pull-secret."
+  [[ "$phase" == Succeeded ]] && say "✓ $node pulled the image" \
+    || die "$node could not pull $NEW_IMAGE (${reason:-$phase}). Check the image is in the registry."
 done
 pause
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
 stage "Back up the database"
-BACKUP_NAME="pre-$NEW_TAG-$STAMP.zip"
-BACKUP_NAME=${BACKUP_NAME//./-}; BACKUP_NAME=${BACKUP_NAME%-zip}.zip
+BACKUP_NAME="pre-${NEW_TAG//./-}-$STAMP.zip"
 say "Creating PocketBase backup $BACKUP_NAME inside the pod."
 note "The superuser login is read from the pod's own environment and never shown."
 code=$(k exec "$POD" -- sh -c '
@@ -302,73 +312,66 @@ T=$(curl -s -X POST localhost:8090/api/collections/_superusers/auth-with-passwor
 [ -n "$T" ] || { echo noauth; exit; }
 curl -s -o /dev/null -w "%{http_code}" -X POST localhost:8090/api/backups -H "Authorization: $T" \
   -H "content-type: application/json" -d "{\"name\":\"'"$BACKUP_NAME"'\"}"')
-[[ "$code" == 204 ]] || die "Backup failed (result: $code)."
+[[ "$code" == 204 ]] || die "Backup failed (result: ${code:-no response})."
 POD_SUM=$(k exec "$POD" -- sha256sum "/pb_data/backups/$BACKUP_NAME" | awk '{print $1}')
 say "✓ Backup created in the pod, sha256 $POD_SUM"
-row_counts "$POD" > "/tmp/newsletter-rows-before-$STAMP.txt"
-say "✓ Recorded row counts of $(wc -l < "/tmp/newsletter-rows-before-$STAMP.txt") tables"
+ROWS_BEFORE="/tmp/newsletter-rows-before-$STAMP.txt"
+row_counts "$POD" > "$ROWS_BEFORE"
+[[ -s "$ROWS_BEFORE" ]] || die "Could not read the table row counts."
+say "✓ Recorded row counts of $(wc -l < "$ROWS_BEFORE") tables"
 pause
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
 stage "Copy the backup off the cluster"
 say "A backup on the same volume does not protect against losing the volume."
 ask NL_BACKUP_DIR "Local folder for backups (e.g. ~/newsletter-backups):"
-NL_BACKUP_DIR="${NL_BACKUP_DIR/#\~/$HOME}"
+NL_BACKUP_DIR="${NL_BACKUP_DIR:-$HOME/newsletter-backups}"; NL_BACKUP_DIR="${NL_BACKUP_DIR/#\~/$HOME}"
 mkdir -p "$NL_BACKUP_DIR"
 write_env NL_BACKUP_DIR "$NL_BACKUP_DIR"
 k exec "$POD" -- cat "/pb_data/backups/$BACKUP_NAME" > "$NL_BACKUP_DIR/$BACKUP_NAME"
-cp "/tmp/newsletter-rows-before-$STAMP.txt" "$NL_BACKUP_DIR/${BACKUP_NAME%.zip}.rows.txt"
+cp "$ROWS_BEFORE" "$NL_BACKUP_DIR/${BACKUP_NAME%.zip}.rows.txt"
 LOCAL_SUM=$(sha256sum "$NL_BACKUP_DIR/$BACKUP_NAME" | awk '{print $1}')
-[[ "$LOCAL_SUM" == "$POD_SUM" ]] || die "Copied backup checksum differs from the pod's. Try again."
+[[ "$LOCAL_SUM" == "$POD_SUM" ]] || die "The copied backup's checksum differs from the pod's. Run the wizard again."
 say "✓ $NL_BACKUP_DIR/$BACKUP_NAME ($(du -h "$NL_BACKUP_DIR/$BACKUP_NAME" | cut -f1), checksum matches)"
 pause
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
-stage "Point the deployment at the new version"
-cd "$REPO_ROOT"
-branch=$(git rev-parse --abbrev-ref HEAD)
-[[ "$branch" == gantt-editor ]] || die "ArgoCD deploys branch gantt-editor; this checkout is on $branch."
-git pull --ff-only -q || die "git pull failed; resolve it first."
-say "values.mmems.yaml: image.tag → $NEW_TAG"
-note "The site is down for about a minute while the pod restarts (Recreate strategy)."
-confirm "Commit, push and deploy $NEW_TAG now?" || die "Cancelled before any change."
-sed -i.bak "s|^  tag: .*|  tag: $NEW_TAG|" "$VALUES_FILE" && rm -f "$VALUES_FILE.bak"
-git add "$VALUES_FILE"
-git commit -q -m "deploy: release $NEW_TAG on MMEMS"
-git push -q origin gantt-editor || die "git push failed. The commit is local only; nothing was deployed."
-REV=$(git rev-parse HEAD)
-kubectl -n argocd patch application newsletter --type merge \
-  -p "{\"operation\":{\"initiatedBy\":{\"username\":\"upgrade-wizard\"},\"sync\":{\"revision\":\"$REV\"}}}" >/dev/null 2>&1 \
-  || die "Could not start the ArgoCD sync. Sync Application 'newsletter' from the ArgoCD UI."
-say "✓ Pushed $REV and started the ArgoCD sync"
-say "Waiting for the new pod (up to 10 minutes)..."
+stage "Update values.yaml and sync ArgoCD"
+say "Now deploy the new version the way you always do:"
+step "In your values.yaml, set image.tag to:  $NEW_TAG"
+note "  Change nothing else. Keep env.pocketbaseRecreateCollections: false and the persistence block."
+step "Commit/save it where ArgoCD reads it, then press Sync on the Application in ArgoCD."
+note "The site is down for about a minute while the pod restarts."
+pause "Press Enter once you have pressed Sync; the wizard then waits for the new pod."
+say "Waiting for a ready pod running $NEW_TAG (up to 15 minutes)..."
 NEW_POD=""
-for _ in $(seq 120); do
-  NEW_POD=$(k get pods -l app.kubernetes.io/name=newsletter -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image} {.status.containerStatuses[0].ready}{"\n"}{end}' \
-    | awk -v img="$NEW_IMAGE" '$2==img && $3=="true"{print $1}' | head -n1)
+for _ in $(seq 180); do
+  NEW_POD=$(pod_lines | awk -v img="$NEW_IMAGE" '$2=="Running" && $3=="true" && $4==img{print $1}' | head -n1)
   [[ -n "$NEW_POD" ]] && break
   sleep 5
 done
-[[ -n "$NEW_POD" ]] || die "The new pod did not become ready. Check: kubectl -n $NL_NAMESPACE get pods; see the rollback steps in the final stage of this script."
+[[ -n "$NEW_POD" ]] || die "No ready pod with $NEW_TAG yet. Check the sync in ArgoCD and: kubectl -n $NL_NAMESPACE get pods. Your backup is safe in $NL_BACKUP_DIR."
 say "✓ $NEW_POD is ready"
+sleep 20   # let the startup schema sync finish before counting
 pause
 
 # ── 7 ─────────────────────────────────────────────────────────────────────
 stage "Verify no data was lost"
-row_counts "$NEW_POD" > "/tmp/newsletter-rows-after-$STAMP.txt"
+ROWS_AFTER="/tmp/newsletter-rows-after-$STAMP.txt"
+row_counts "$NEW_POD" > "$ROWS_AFTER"
 lost=0
 while read -r table before; do
-  after=$(awk -v t="$table" '$1==t{print $2}' "/tmp/newsletter-rows-after-$STAMP.txt")
+  after=$(awk -v t="$table" '$1==t{print $2}' "$ROWS_AFTER")
   if [[ -z "$after" ]]; then warn "table $table is missing"; lost=1
   elif (( after < before )); then warn "$table: $before → $after rows"; lost=1; fi
-done < "/tmp/newsletter-rows-before-$STAMP.txt"
-added=$(comm -13 <(awk '{print $1}' "/tmp/newsletter-rows-before-$STAMP.txt") <(awk '{print $1}' "/tmp/newsletter-rows-after-$STAMP.txt") | tr '\n' ' ')
+done < "$ROWS_BEFORE"
+added=$(comm -13 <(awk '{print $1}' "$ROWS_BEFORE" | sort) <(awk '{print $1}' "$ROWS_AFTER" | sort) | tr '\n' ' ')
 [[ -n "$added" ]] && note "New tables from this version: $added"
 site=$(k exec "$NEW_POD" -- curl -s -o /dev/null -w '%{http_code}' localhost:8080/)
 api=$(k exec "$NEW_POD" -- curl -s -o /dev/null -w '%{http_code}' localhost:8090/api/health)
 say "Site: HTTP $site   PocketBase: HTTP $api"
 if (( lost )) || [[ "$site" != 200 || "$api" != 200 ]]; then
-  warn "Something is wrong. Do not delete anything; follow the rollback in the next stage."
+  warn "Something is wrong. Do not delete anything; follow the rollback on the next screen."
 else
   say "✓ Every table kept all of its rows."
 fi
@@ -377,14 +380,13 @@ pause
 # ── 8 ─────────────────────────────────────────────────────────────────────
 stage "Done: how to roll back if ever needed"
 say "Backup (local):   $NL_BACKUP_DIR/$BACKUP_NAME"
-say "Backup (cluster): /pb_data/backups/$BACKUP_NAME, also listed in PocketBase admin → Settings → Backups"
-say "Previous image:   $CURRENT_IMAGE"
+say "Backup (cluster): /pb_data/backups/$BACKUP_NAME (PocketBase admin → Settings → Backups)"
+say "Previous tag:     ${CURRENT_IMAGE##*:}"
 note ""
-note "Code only: set image.tag in helm/newsletter/values.mmems.yaml back to ${CURRENT_IMAGE##*:},"
-note "  commit, push, and sync. The data stays as it is."
-note "Code and data: open PocketBase admin → Settings → Backups and restore $BACKUP_NAME."
-note "  If it is no longer on the cluster, upload the local copy there first."
-note "Never delete the PVC newsletter-pb-data or set pocketbaseRecreateCollections: true."
+note "Code only: set image.tag in values.yaml back to the previous tag and sync ArgoCD. Data stays as is."
+note "Code and data: PocketBase admin (/_/) → Settings → Backups → restore $BACKUP_NAME."
+note "  If it is no longer listed, upload the local copy there first."
+note "Never delete the PVC or set pocketbaseRecreateCollections: true."
 pause "Press Enter to finish"
 
 finish

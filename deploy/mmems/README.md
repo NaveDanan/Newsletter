@@ -20,4 +20,4 @@ Before any future data migration, use [the migration runbook](../../docs/longhor
 
 ## Upgrading the version
 
-Run `bash deploy/mmems/upgrade-wizard.sh` from a `gantt-editor` checkout with cluster access, after pushing the new image to Artifactory. It checks the data-safety settings, tests that both nodes can pull the image, takes a PocketBase backup and copies it off the cluster with a checksum, deploys through ArgoCD, and then confirms that no table lost rows. Its last stage lists the rollback steps.
+`deploy/mmems/upgrade-wizard.sh` is a standalone script: copy that single file to any machine with `kubectl` access, for example the on-prem environment that has only the image. No source code or git is needed. Run `bash upgrade-wizard.sh` once the new image is in the registry. It checks the data-safety settings, tests that every node can pull the new tag, takes a PocketBase backup and copies it off the cluster with a checksum, then waits while you set `image.tag` in values.yaml and sync ArgoCD. Afterwards it confirms that no table lost rows and lists the rollback steps.

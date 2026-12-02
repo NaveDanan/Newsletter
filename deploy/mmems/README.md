@@ -17,3 +17,7 @@ Build with the Linux PocketBase distribution configured in `POCKETBASE_DIST_DIR`
 The initial deployment provisions a fresh database and creates the configured admin accounts. It does not migrate the separate NFS deployment or import workstation data. SMTP and Keycloak SSO require environment-specific configuration and are disabled in this VM profile.
 
 Before any future data migration, use [the migration runbook](../../docs/longhorn-data-migration.md). Do not delete or recreate the PVC during an application update. The StorageClass is a separate cluster resource; it is not owned by the application release.
+
+## Upgrading the version
+
+Run `bash deploy/mmems/upgrade-wizard.sh` from a `gantt-editor` checkout with cluster access, after pushing the new image to Artifactory. It checks the data-safety settings, tests that both nodes can pull the image, takes a PocketBase backup and copies it off the cluster with a checksum, deploys through ArgoCD, and then confirms that no table lost rows. Its last stage lists the rollback steps.

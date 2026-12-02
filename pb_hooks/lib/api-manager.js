@@ -136,6 +136,49 @@ function getAuthId(auth) {
   return auth && auth.id ? String(auth.id) : '';
 }
 
+// `badge` is a comma-separated list of On-Prem division and field ids. An
+// article matches when it carries any selected division (if any is selected)
+// and any selected field (if any is selected). Ids that are no longer in the
+// library are ignored; a selection of only unknown ids matches nothing.
+var MAX_FILTER_BADGES = 50;
+
+function buildBadgeFilter(e, raw, params) {
+  if (!raw) return { filter: '', sql: '' };
+  var ids = String(raw).split(',').map(function (id) { return id.trim(); }).filter(function (id, index, list) {
+    return id && list.indexOf(id) === index;
+  });
+  if (ids.length > MAX_FILTER_BADGES) throw new BadRequestError('Too many newsletter badges.');
+  ids.forEach(function (id) {
+    if (!/^[a-zA-Z0-9_]{1,64}$/.test(id)) throw new BadRequestError('Unknown newsletter badge.');
+  });
+  if (ids.length === 0) return { filter: '', sql: '' };
+
+  var kinds = { division: [], field: [] };
+  var records = [];
+  try { records = e.app.findRecordsByIds('onprem_badges', ids); } catch (_) { records = []; }
+  records.forEach(function (record) {
+    kinds[record.getString('kind') === 'field' ? 'field' : 'division'].push(record.id);
+  });
+  if (kinds.division.length === 0 && kinds.field.length === 0) {
+    return { filter: ' && id = ""', sql: " AND id = ''" };
+  }
+
+  var filter = '';
+  var sql = '';
+  ['division', 'field'].forEach(function (kind) {
+    var names = kinds[kind].map(function (id, index) {
+      var name = 'badge_' + kind + '_' + index;
+      params[name] = id;
+      return name;
+    });
+    if (names.length === 0) return;
+    filter += ' && (' + names.map(function (name) { return 'badges ?= {:' + name + '}'; }).join(' || ') + ')';
+    sql += " AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(badges) THEN badges ELSE '[]' END) WHERE value IN ("
+      + names.map(function (name) { return '{:' + name + '}'; }).join(', ') + '))';
+  });
+  return { filter: filter, sql: sql };
+}
+
 function getQueryValue(e, key, fallback) {
   try {
     var query = e.requestInfo && e.requestInfo().query;
@@ -630,6 +673,17 @@ function handleNewsletterRecordUpdateRequest(e) {
   return e.next();
 }
 
+var NEWSLETTER_EDITIONS = ['internet', 'onprem'];
+
+// Articles saved before editions existed have no edition and belong to Internet.
+function normalizeEdition(value, strict) {
+  var edition = asString(value).toLowerCase();
+  if (!edition) return 'internet';
+  if (includes(NEWSLETTER_EDITIONS, edition)) return edition;
+  if (strict) throw new BadRequestError('Unknown newsletter edition.');
+  return 'internet';
+}
+
 function buildNewsletterPayload(body, auth, existing) {
   var source = asObject(body);
   var status = asString(source.status) || (existing ? getRecordValue(existing, 'status') : 'draft');
@@ -663,6 +717,15 @@ function buildNewsletterPayload(body, auth, existing) {
   });
 
   payload.status = status;
+  if (Object.prototype.hasOwnProperty.call(source, 'edition')) {
+    payload.edition = normalizeEdition(source.edition, true);
+  }
+  if (Object.prototype.hasOwnProperty.call(source, 'badges')) {
+    // On-Prem covers show at most one division and one field image.
+    payload.badges = asStringArray(source.badges).filter(function (id, index, list) {
+      return /^[a-zA-Z0-9_]{1,64}$/.test(id) && list.indexOf(id) === index;
+    }).slice(0, 2);
+  }
   if (existing) {
     constrainEngagementToCaller(payload, existing, getAuthId(auth));
   }
@@ -747,6 +810,20 @@ function newsletterListData(e, publishedOnly) {
     sqlFilter += " AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(bookmarkedByUserIds) THEN bookmarkedByUserIds ELSE '[]' END) WHERE value = {:bookmarkUser})";
     if (!e.auth) { filter += ' && id = ""'; sqlFilter += " AND id = ''"; }
   }
+  var requestedEdition = getQueryValue(e, 'edition', '');
+  if (requestedEdition) {
+    var edition = normalizeEdition(requestedEdition, true);
+    if (edition === 'onprem') {
+      filter += ' && edition = "onprem"';
+      sqlFilter += " AND COALESCE(edition, '') = 'onprem'";
+    } else {
+      filter += ' && edition != "onprem"';
+      sqlFilter += " AND COALESCE(edition, '') != 'onprem'";
+    }
+  }
+  var badgeFilter = buildBadgeFilter(e, getQueryValue(e, 'badge', ''), params);
+  filter += badgeFilter.filter;
+  sqlFilter += badgeFilter.sql;
   // These predicates are constructed above from validated statuses and record
   // IDs. Record filters use &&/||; dbx expressions use SQL AND/OR.
   var total = e.app.countRecords('newsletters', $dbx.exp(sqlFilter, params));
@@ -792,7 +869,7 @@ function listNewsletterSummaries(app, filter, sort, limit, offset, sqlFilter, pa
   try {
     var collection = app.findCollectionByNameOrId('newsletters');
     if (!collection.fields.getByName('searchText')) return app.findRecordsByFilter('newsletters', filter, sort, limit, offset, params);
-    var columns = ['id', 'created', 'updated', 'title', 'subtitle', 'author', 'authorAvatar', 'createdById', 'publishedAt', 'textAlignment', 'searchText', 'status', 'tags', 'likes', 'comments', 'shares', 'likedByUserIds', 'bookmarkedByUserIds', 'poll', 'event', 'hasAudio', 'audioDuration'];
+    var columns = ['id', 'created', 'updated', 'title', 'subtitle', 'author', 'authorAvatar', 'createdById', 'publishedAt', 'textAlignment', 'searchText', 'status', 'tags', 'likes', 'comments', 'shares', 'likedByUserIds', 'bookmarkedByUserIds', 'poll', 'event', 'hasAudio', 'audioDuration', 'edition', 'badges'];
     columns = columns.filter(function (name) { return (name === 'id' || Boolean(collection.fields.getByName(name))) && (!compact || ['likedByUserIds', 'bookmarkedByUserIds', 'poll', 'event'].indexOf(name) === -1); });
     var embeddedCover = ['png', 'jpeg', 'jpg', 'gif', 'webp', 'avif'].map(function (type) {
       var prefix = 'data:image/' + type + ';base64,';

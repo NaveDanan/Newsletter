@@ -26,14 +26,23 @@ import type { Newsletter } from './types/newsletter';
 import './App.css';
 import { queueComposeRequest } from './sections/community/compose-request';
 import { prefetchNewsletter } from './lib/pocketbase/newsletters';
+import { EditionSwitcher } from './components/editions/EditionSwitcher';
+import { EditionAnnouncementDialog } from './components/editions/EditionAnnouncementDialog';
+import { OnPremHero } from './sections/onprem/OnPremHero';
+import { OnPremLinkCards } from './sections/onprem/OnPremLinkCards';
+import { OnPremBadgeFilter } from './sections/onprem/OnPremBadgeFilter';
+import { useDefaultEdition, useEditionSettings } from './hooks/useOnPrem';
+import { editionHomePath, editionName } from './lib/editions';
+import { useTheme } from './context/ThemeContext';
+import type { NewsletterEdition } from './types/onprem';
 
-import { AboutPage, ManagerDashboard, GanttEditorPage, NewsletterViewer, ProfilePage, UnsubscribePage, PasswordResetPage, VerifyEmailPage, SignIn, SSOCallback, MigratePage, CommunityPage } from '@/lib/route-components';
+import { AboutPage, ManagerDashboard, GanttEditorPage, NewsletterViewer, ProfilePage, UnsubscribePage, PasswordResetPage, VerifyEmailPage, SignIn, SSOCallback, MigratePage, CommunityPage, OnPremPageView } from '@/lib/route-components';
 
 preloadRoute(window.location.pathname);
 
-export type View = 'home' | 'manager' | 'article' | 'signin' | 'reset-password' | 'verify-email' | 'sso-callback' | 'gantt-editor' | 'migrate' | 'unsubscribe' | 'community' | 'profile' | 'about';
+export type View = 'home' | 'manager' | 'article' | 'signin' | 'reset-password' | 'verify-email' | 'sso-callback' | 'gantt-editor' | 'migrate' | 'unsubscribe' | 'community' | 'profile' | 'about' | 'page';
 
-const managerSections: ManagerTab[] = ['newsletters', 'projects', 'goals', 'gantt', 'spreadsheet', 'links', 'scheduled', 'community'];
+const managerSections: ManagerTab[] = ['newsletters', 'onprem', 'projects', 'goals', 'gantt', 'spreadsheet', 'links', 'scheduled', 'community'];
 
 interface RouteState {
   view: View;
@@ -42,6 +51,9 @@ interface RouteState {
   managerSection?: ManagerTab;
   projectId?: string;
   token?: string;
+  /** Set on /internet and /onprem; "/" shows the visitor's default edition. */
+  edition?: NewsletterEdition;
+  pageId?: string;
 }
 
 function normalizePathname(pathname: string): string {
@@ -72,6 +84,18 @@ function resolveRoute(pathname: string): RouteState {
 
   if (normalizedPathname === '/') {
     return { view: 'home', pathname: '/' };
+  }
+
+  if (normalizedPathname === '/internet' || normalizedPathname === '/onprem') {
+    return { view: 'home', pathname: normalizedPathname, edition: normalizedPathname === '/onprem' ? 'onprem' : 'internet' };
+  }
+
+  if (normalizedPathname.startsWith('/pages/')) {
+    const [, , pageId] = normalizedPathname.split('/');
+
+    if (pageId) {
+      return { view: 'page', pathname: normalizedPathname, pageId: decodeURIComponent(pageId) };
+    }
   }
 
   if (normalizedPathname === '/manager') {
@@ -192,8 +216,25 @@ function getCurrentPathnameSnapshot() {
   return normalizePathname(window.location.pathname);
 }
 
+// Account flows finish before the announcement interrupts anyone.
+const ACCOUNT_FLOW_PATH = /^\/(sign-?in|sso-callback|reset-password|verify-email|unsubscribe)(\/|$)/;
+
+/** Every route, plus the one-time announcement of the two editions. */
 function App() {
-  const { isRTL, t } = useLocale();
+  const pathname = useSyncExternalStore(subscribeToRouteChanges, getCurrentPathnameSnapshot, () => '/');
+  return (
+    <>
+      <AppRoutes />
+      {ACCOUNT_FLOW_PATH.test(pathname) ? null : <EditionAnnouncementDialog />}
+    </>
+  );
+}
+
+function AppRoutes() {
+  const { isRTL, locale, t } = useLocale();
+  const { setAccentOverride } = useTheme();
+  const { settings: editionSettings } = useEditionSettings();
+  const [defaultEdition] = useDefaultEdition();
   const {
     isAuthenticated: isUserAuthenticated,
     isLoading: isAuthLoading,
@@ -228,7 +269,7 @@ function App() {
   } = useNewsletters({
     currentUser: user,
     currentUserRole: userRole,
-    enabled: currentRoute.view === 'article' || (currentRoute.view === 'manager' && currentRoute.managerSection === 'newsletters'),
+    enabled: currentRoute.view === 'article' || (currentRoute.view === 'manager' && (currentRoute.managerSection === 'newsletters' || currentRoute.managerSection === 'onprem')),
     articleId: currentRoute.view === 'article' ? currentRoute.articleId : undefined,
   });
   const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get('search') ?? '');
@@ -238,9 +279,13 @@ function App() {
     const timeout = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
     return () => window.clearTimeout(timeout);
   }, [searchQuery]);
-  const feed = useNewsletterFeed({ search: debouncedSearch, tab: feedTab }, currentRoute.view === 'home');
+  const homeEdition: NewsletterEdition = currentRoute.edition ?? defaultEdition;
+  const [badgeFilter, setBadgeFilter] = useState<string[]>([]);
+  // Sorted, so the same selection always reads the same cached feed page.
+  const feedBadge = homeEdition === 'onprem' ? [...badgeFilter].sort().join(',') : '';
+  const feed = useNewsletterFeed({ search: debouncedSearch, tab: feedTab, edition: homeEdition, badge: feedBadge }, currentRoute.view === 'home');
   const areNewslettersLoaded = currentRoute.view === 'home' ? !feed.isLoading : isArticleOrManagerLoaded;
-  const recentNewsletters = useMemo(() => feedTab === 'latest' && !debouncedSearch ? feed.newsletters : getCachedNewsletterFeed()?.items ?? [], [debouncedSearch, feed.newsletters, feedTab]);
+  const recentNewsletters = useMemo(() => feedTab === 'latest' && !debouncedSearch && !feedBadge ? feed.newsletters : getCachedNewsletterFeed({ edition: homeEdition })?.items ?? [], [debouncedSearch, feed.newsletters, feedBadge, feedTab, homeEdition]);
 
   const managerToastRouteRef = useRef<string | null>(null);
   const appReadyRef = useRef(false);
@@ -261,6 +306,21 @@ function App() {
       ? newsletters.find((newsletter) => newsletter.id === currentRoute.articleId) ?? null
       : null
   ), [currentRoute.articleId, currentRoute.view, newsletters]);
+
+  // The default edition lives at "/", the other one at its own path.
+  const editionPath = useCallback((edition: NewsletterEdition) => (
+    edition === defaultEdition ? '/' : editionHomePath(edition)
+  ), [defaultEdition]);
+
+  // On-Prem screens wear the edition's accent; everything else keeps the visitor's.
+  const usesOnPremAccent = (currentRoute.view === 'home' && homeEdition === 'onprem')
+    || currentRoute.view === 'page'
+    || (currentRoute.view === 'article' && selectedArticle?.edition === 'onprem');
+  const onpremAccent = editionSettings.onpremAccent;
+  useEffect(() => {
+    setAccentOverride(usesOnPremAccent ? onpremAccent : null);
+  }, [onpremAccent, setAccentOverride, usesOnPremAccent]);
+  useEffect(() => () => setAccentOverride(null), [setAccentOverride]);
 
   const navigateTo = useCallback((pathname: string, { replace = false }: { replace?: boolean } = {}) => {
     const suffixIndex = pathname.search(/[?#]/);
@@ -432,7 +492,7 @@ function App() {
       return;
     }
 
-    if (currentRoute.view === 'signin' || currentRoute.view === 'reset-password' || currentRoute.view === 'verify-email' || currentRoute.view === 'sso-callback' || currentRoute.view === 'migrate' || currentRoute.view === 'unsubscribe' || currentRoute.view === 'community' || currentRoute.view === 'about') {
+    if (currentRoute.view === 'signin' || currentRoute.view === 'reset-password' || currentRoute.view === 'verify-email' || currentRoute.view === 'sso-callback' || currentRoute.view === 'migrate' || currentRoute.view === 'unsubscribe' || currentRoute.view === 'community' || currentRoute.view === 'about' || currentRoute.view === 'page') {
       appReadyRef.current = true;
       bootLogger.markReady('app', 'Standalone route is ready', {
         pathname: currentRoute.pathname,
@@ -457,7 +517,7 @@ function App() {
   };
 
   const handleManagerTabChange = useCallback((tab: ManagerTab) => {
-    if (tab === 'newsletters') void refreshNewsletters();
+    if (tab === 'newsletters' || tab === 'onprem') void refreshNewsletters();
     navigateTo(tab === 'newsletters' ? '/manager' : `/manager/${tab}`);
   }, [navigateTo, refreshNewsletters]);
 
@@ -476,7 +536,26 @@ function App() {
 
   const handleBackToHome = () => {
     setSearchQuery('');
-    navigateTo('/');
+    navigateTo(editionPath(selectedArticle?.edition ?? 'internet'));
+  };
+
+  const handleEditionChange = (edition: NewsletterEdition) => {
+    setSearchQuery('');
+    setBadgeFilter([]);
+    navigateTo(editionPath(edition));
+  };
+
+  const handleOpenPage = useCallback((pageId: string) => {
+    navigateTo(`/pages/${encodeURIComponent(pageId)}`);
+  }, [navigateTo]);
+
+  const handlePageBack = () => {
+    const state: unknown = window.history.state;
+    if (state && typeof state === 'object' && 'appNavigation' in state) {
+      window.history.back();
+    } else {
+      navigateTo(editionPath('onprem'));
+    }
   };
 
   const handleHomeClick = () => {
@@ -892,6 +971,22 @@ function App() {
     );
   }
 
+  if (currentRoute.view === 'page' && currentRoute.pageId) {
+    return (
+      <AppStageShell
+        activeTab="home"
+        onHomeClick={handleHomeClick}
+        onCommunityClick={handleCommunityClick}
+        onCreateClick={handleCreateClick}
+        onProfileClick={handleProfileClick}
+        user={user}
+      >
+        <Toaster position={toasterPosition} richColors />
+        <OnPremPageView pageId={currentRoute.pageId} onBack={handlePageBack} />
+      </AppStageShell>
+    );
+  }
+
   if (currentRoute.view === 'about') {
     return (
       <AppStageShell
@@ -994,12 +1089,23 @@ function App() {
           authName={user?.name}
         />
         <main>
-          {!isSearchActive ? (
-            <HeroBanner
-              featuredNewsletter={publishedNewsletters[0] ?? null}
+          <EditionSwitcher edition={homeEdition} onChange={handleEditionChange} />
+          {!isSearchActive && homeEdition === 'onprem' ? (
+            <OnPremHero
+              name={editionName(editionSettings, 'onprem', locale)}
+              featuredNewsletter={badgeFilter.length > 0 ? null : publishedNewsletters[0] ?? null}
               onArticleClick={handleArticleClick}
               onArticleIntent={handleArticleIntent}
             />
+          ) : null}
+          {!isSearchActive && homeEdition === 'internet' ? (
+            <div className="pt-4">
+              <HeroBanner
+                featuredNewsletter={publishedNewsletters[0] ?? null}
+                onArticleClick={handleArticleClick}
+                onArticleIntent={handleArticleIntent}
+              />
+            </div>
           ) : null}
 
           <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
@@ -1024,7 +1130,13 @@ function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Center Main Feed Column */}
               <div className="lg:col-span-8 space-y-8">
-                {!isSearchActive && (
+                {!isSearchActive && homeEdition === 'onprem' ? (
+                  <>
+                    <OnPremLinkCards onOpenPage={handleOpenPage} />
+                    <OnPremBadgeFilter value={badgeFilter} onChange={setBadgeFilter} />
+                  </>
+                ) : null}
+                {!isSearchActive && homeEdition === 'internet' && (
                   <>
                     <OurWriters
                       newsletters={publishedNewsletters}
@@ -1054,7 +1166,7 @@ function App() {
                   error={feed.error}
                   onLoadMore={feed.loadMore}
                   onRetry={feed.retry}
-                  emptyMessage={isSearchActive ? t('app.search.noMatchesTitle') : undefined}
+                  emptyMessage={isSearchActive ? t('app.search.noMatchesTitle') : homeEdition === 'onprem' ? t(badgeFilter.length > 0 ? 'onprem.emptyFiltered' : 'onprem.empty') : undefined}
                   onArticleClick={handleArticleClick}
                   onArticleIntent={handleArticleIntent}
                 />

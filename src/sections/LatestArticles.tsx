@@ -7,6 +7,7 @@ import type { NewsletterFeedTab } from '@/lib/pocketbase/newsletter-feed';
 import { useLocale } from '@/contexts/LocaleContext';
 import { UserAvatarCircle } from '@/components/UserAvatarCircle';
 import { cn } from '@/lib/utils';
+import { BadgeOverlay } from '@/components/editions/BadgeOverlay';
 import type { Newsletter } from '../types/newsletter';
 
 interface LatestArticlesProps {
@@ -146,6 +147,7 @@ export const LatestArticles = memo(function LatestArticles({ newsletters, active
                   alt={article.title}
                   className="w-full h-full object-cover group-hover:scale-104 transition-transform duration-500"
                 />
+                {article.edition === 'onprem' ? <BadgeOverlay badgeIds={article.badges} /> : null}
 
                 {article.hasAudio && (
                   <div className={cn('absolute bottom-3 flex items-center gap-2 bg-black/80 backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-full border border-white/10 shadow-lg', isRTL ? 'right-3' : 'left-3')}>

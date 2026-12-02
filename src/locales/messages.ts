@@ -1,4 +1,5 @@
 import { notificationMessages } from './notifications';
+import { editionMessages } from './editions';
 export type Locale = 'en' | 'he';
 
 type MessageParams = Record<string, number | string>;
@@ -2545,7 +2546,8 @@ export function getMessage(locale: Locale, key: string, params: MessageParams = 
   const catalog = messages[locale] ?? messages.en;
   const fallbackCatalog = messages.en;
   const notificationCatalog: Partial<Record<string, string>> = notificationMessages[locale];
-  const entry = notificationCatalog[key] ?? catalog[key] ?? fallbackCatalog[key];
+  const editionCatalog: Partial<Record<string, MessageValue>> = editionMessages[locale];
+  const entry = notificationCatalog[key] ?? editionCatalog[key] ?? catalog[key] ?? fallbackCatalog[key];
 
   if (typeof entry === 'function') {
     return entry(params);

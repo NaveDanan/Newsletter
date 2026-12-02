@@ -99,7 +99,13 @@ function appHarness({ navigationOnly = false, realEditor = false, gantt = false,
       if (name.endsWith('/navigation-link')) return load('src/types/navigation-link.ts');
       if (name.endsWith('AuthContext')) return { useAuth: () => ({ isAuthenticated: authenticated, isLoading: authLoading, user, logout() {} }) };
       if (name.endsWith('LocaleContext')) return { useLocale: () => locale };
-      if (name.endsWith('ThemeContext')) return { useTheme: () => ({ deviceMode: 'mobile' }) };
+      if (name.endsWith('ThemeContext')) return { useTheme: () => ({ deviceMode: 'mobile', setAccentOverride() {} }) };
+      if (name.endsWith('/lib/editions')) return load('src/lib/editions.ts');
+      if (name.endsWith('useOnPrem')) return {
+        useDefaultEdition: () => ['internet', () => {}],
+        useEditionSettings: () => ({ settings: load('src/lib/editions.ts').DEFAULT_EDITION_SETTINGS, isLoading: false }),
+        useOnPremBadges: () => ({ badges: [], isLoading: false }), useOnPremCards: () => ({ cards: [] }), useOnPremPages: () => ({ pages: [] }),
+      };
       if (name.endsWith('NavigationDataContext')) return { useNavigationData: () => ({ dropdowns: [], links: [managed] }) };
       if (name.endsWith('useNewsletters')) return { useNewsletters: options => { newsletterRequests.push(options); return data; } };
       if (name.endsWith('useProjects')) return { useProjects: () => ({ isLoading: false, projects: [{ id: 'project-one', title: 'Project', department: '', gantt: { tasks: ganttTasks, resources: [], roles: [], zoom: 'day', lastEditedAt: null } }], updateProjectGantt: update ?? (() => Promise.resolve({ id: 'project-one' })) }) };

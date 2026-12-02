@@ -19,8 +19,7 @@ export function useNewsletterFeed(query: NewsletterFeedQuery, enabled = true) {
   const pendingRef = useRef(false);
   const failedPageRef = useRef(1);
   const activeIdentityRef = useRef(identity);
-  const search = query.search;
-  const tab = query.tab;
+  const { search, tab, edition, badge } = query;
 
   const load = useCallback(async (pageNumber: number, force = false) => {
     // Guard synchronously: observer and button events can arrive before React
@@ -30,7 +29,7 @@ export function useNewsletterFeed(query: NewsletterFeedQuery, enabled = true) {
     const requestId = ++requestRef.current;
     setState(current => current.identity === identity ? { ...current, loading: pageNumber === 1, loadingMore: pageNumber > 1, error: null } : current);
     try {
-      const next = await fetchNewsletterPage({ search, tab }, pageNumber, force);
+      const next = await fetchNewsletterPage({ search, tab, edition, badge }, pageNumber, force);
       if (requestRef.current !== requestId || readScope() !== scope) return;
       setState(current => {
         if (current.identity !== identity) return current;
@@ -52,7 +51,7 @@ export function useNewsletterFeed(query: NewsletterFeedQuery, enabled = true) {
     } finally {
       if (requestRef.current === requestId) pendingRef.current = false;
     }
-  }, [enabled, identity, scope, search, tab]);
+  }, [badge, edition, enabled, identity, scope, search, tab]);
 
   useEffect(() => {
     activeIdentityRef.current = identity;
@@ -63,9 +62,9 @@ export function useNewsletterFeed(query: NewsletterFeedQuery, enabled = true) {
 
   useEffect(() => {
     if (enabled && !state.loading && !state.loadingMore && !state.error && state.identity === identity && scope === readScope() && state.page.nextPage > 1) {
-      rememberNewsletterFeed({ search, tab }, state.page);
+      rememberNewsletterFeed({ search, tab, edition, badge }, state.page);
     }
-  }, [enabled, identity, scope, search, state, tab]);
+  }, [badge, edition, enabled, identity, scope, search, state, tab]);
 
   const loadMore = useCallback(() => {
     if (state.page.hasMore && !state.loading && !state.loadingMore && !state.error) void load(state.page.nextPage);

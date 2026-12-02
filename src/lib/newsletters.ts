@@ -24,7 +24,7 @@ export function calculateReadTime(content: string): string {
   return `${Math.max(1, Math.ceil(wordCount / 200))} min read`;
 }
 
-function normalizeNewsletter(newsletter: Newsletter): Newsletter {
+function normalizeNewsletter(newsletter: Omit<Newsletter, 'edition' | 'badges'> & Partial<Pick<Newsletter, 'edition' | 'badges'>>): Newsletter {
   const commentItems = Array.isArray(newsletter.commentItems)
     ? newsletter.commentItems.map(normalizeComment)
     : [];
@@ -41,6 +41,8 @@ function normalizeNewsletter(newsletter: Newsletter): Newsletter {
     commentItems,
     poll: newsletter.poll ?? null,
     event: newsletter.event ?? null,
+    edition: newsletter.edition === 'onprem' ? 'onprem' : 'internet',
+    badges: Array.isArray(newsletter.badges) ? newsletter.badges : [],
   };
 }
 
@@ -52,7 +54,7 @@ function normalizeComment(comment: NewsletterComment): NewsletterComment {
   };
 }
 
-export const initialNewsletters: Newsletter[] = [
+export const initialNewsletters: Omit<Newsletter, 'edition' | 'badges'>[] = [
   {
     id: '1',
     title: 'How I Set Up My AI Workflow Properly In Less Than 10 Minutes',
@@ -198,7 +200,7 @@ Avoid:
 ];
 
 export function loadNewsletters(): Newsletter[] {
-  return readStoredValue<Newsletter[]>(NEWSLETTER_STORAGE_KEY, initialNewsletters).map(normalizeNewsletter);
+  return readStoredValue<Omit<Newsletter, 'edition' | 'badges'>[]>(NEWSLETTER_STORAGE_KEY, initialNewsletters).map(normalizeNewsletter);
 }
 
 export function getPublishedNewsletters(newsletters = loadNewsletters()): Newsletter[] {

@@ -10,7 +10,7 @@ export function canModerateCommunity(role: UserRole | null | undefined): boolean
 }
 
 export function canAccessManagerTab(role: UserRole | null | undefined, tab: string): boolean {
-  if (tab === 'newsletters') {
+  if (tab === 'newsletters' || tab === 'onprem') {
     return hasManagerAccess(role);
   }
 

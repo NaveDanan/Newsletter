@@ -134,6 +134,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [customHex, setCustomHexState] = useState<string>(initialAppearance.customHex);
 
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('dark');
+  const [accentOverride, setAccentOverrideState] = useState<string | null>(null);
+  const setAccentOverride = useCallback((hex: string | null) => {
+    setAccentOverrideState(hex && HEX_COLOR.test(hex) ? hex : null);
+  }, []);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -182,11 +186,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     let ambient = 'rgba(255, 59, 83, 0.06)';
     let contrast = '#ffffff';
 
-    if (accentKey === 'custom') {
-      const { r, g, b } = hexToRgb(customHex);
+    if (accentOverride || accentKey === 'custom') {
+      const hex = accentOverride ?? customHex;
+      const { r, g, b } = hexToRgb(hex);
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-      color = customHex;
-      hover = customHex;
+      color = hex;
+      hover = hex;
       glow = `rgba(${r}, ${g}, ${b}, 0.35)`;
       ambient = `rgba(${r}, ${g}, ${b}, 0.06)`;
       contrast = lum > 0.58 ? '#121214' : '#ffffff';
@@ -222,7 +227,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--ring', hslValue);
     root.style.setProperty('--accent', hslValue);
     root.style.setProperty('--accent-foreground', foregroundHsl);
-  }, [accentKey, customHex]);
+  }, [accentKey, accentOverride, customHex]);
 
   // Appearance follows the account, not the browser. The account's stored
   // choice is adopted whenever it differs from what this tab last synced (sign
@@ -411,6 +416,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         accentKey,
         customHex,
         setAccentColor,
+        setAccentOverride,
       }}
     >
       {children}

@@ -22,6 +22,7 @@ function serviceHarness(file) {
     if (name.endsWith('/client')) return { getPocketBase: () => pb, POCKETBASE_URL: '' };
     if (name.endsWith('/article-store')) return { forgetStoredArticle: () => Promise.resolve() };
     if (name.endsWith('/event-time') || name.endsWith('/newsletter-alignment')) return {};
+    if (name.endsWith('/editions')) return { normalizeEdition: value => (value === 'onprem' ? 'onprem' : 'internet') };
     if (name.endsWith('/gantt')) return { normalizeProjectGantt: value => value };
     if (name.endsWith('/newsletters')) return { normalizeEvent: () => null, normalizePoll: () => null };
     if (name.endsWith('/community')) return types;

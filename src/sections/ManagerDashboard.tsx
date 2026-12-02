@@ -7,6 +7,8 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useSubscriberCount } from '@/hooks/useSubscriberCount';
 import { cn } from '@/lib/utils';
 import { NewsletterList } from './manager/NewsletterList';
+import { EditionManagerSwitch } from './manager/onprem/EditionManagerSwitch';
+import type { NewsletterEdition } from '@/types/onprem';
 import type { NewsletterEditorHandle } from './manager/NewsletterEditor';
 import { lazyComponent } from '@/lib/lazy-component';
 import { prefetchNewsletter } from '@/lib/pocketbase/newsletters';
@@ -39,14 +41,16 @@ const ScheduledView = lazyComponent(() => import('./manager/ScheduledView').then
 const CommunityModerationView = lazyComponent(() => import('./manager/CommunityModerationView').then((module) => ({ default: module.CommunityModerationView })));
 const NewsletterEditor = lazyComponent(() => import('./manager/NewsletterEditor').then((module) => ({ default: module.NewsletterEditor })));
 const NewsletterViewer = lazyComponent(() => import('./NewsletterViewer').then((module) => ({ default: module.NewsletterViewer })));
+const OnPremManager = lazyComponent(() => import('./manager/onprem/OnPremManager').then((module) => ({ default: module.OnPremManager })));
 
 const tabComponents = { projects: ProjectView, goals: GoalsView, gantt: GanttView, spreadsheet: SpreadsheetView, links: LinksView, scheduled: ScheduledView, community: CommunityModerationView };
 function prepareTab(tab: Tab) {
-  if (tab !== 'newsletters') tabComponents[tab].preload();
+  if (tab === 'onprem') OnPremManager.preload();
+  else if (tab !== 'newsletters') tabComponents[tab].preload();
   if (tab === 'projects' || tab === 'goals' || tab === 'gantt' || tab === 'spreadsheet') prefetchProjects();
 }
 
-export type Tab = 'newsletters' | 'projects' | 'goals' | 'gantt' | 'spreadsheet' | 'links' | 'scheduled' | 'community';
+export type Tab = 'newsletters' | 'onprem' | 'projects' | 'goals' | 'gantt' | 'spreadsheet' | 'links' | 'scheduled' | 'community';
 type ViewMode = 'list' | 'editor' | 'viewer';
 
 interface ManagerDashboardProps {
@@ -279,11 +283,34 @@ export function ManagerDashboard({
     pendingAction?.();
   };
 
+  // Both editions share the newsletter screens; On-Prem adds its own tools.
+  const edition: NewsletterEdition = activeTab === 'onprem' ? 'onprem' : 'internet';
+  const editionNewsletters = newsletters.filter((newsletter) => (newsletter.edition === 'onprem') === (edition === 'onprem'));
+
+  const renderNewsletterList = () => (
+    <NewsletterList
+      newsletters={editionNewsletters}
+      onCreate={handleCreateNewsletter}
+      onEdit={handleEditNewsletter}
+      onDelete={handleDeleteNewsletter}
+      onSendUpdate={handleSendNewsletterUpdate}
+      onView={handleViewNewsletter}
+      onEditIntent={(newsletter) => { NewsletterEditor.preload(); prefetchNewsletter(newsletter.id); }}
+      onViewIntent={(newsletter) => { NewsletterViewer.preload(); prefetchNewsletter(newsletter.id); }}
+      onTogglePublish={handleTogglePublish}
+      canCreate={canCreateNewsletter(currentUserRole)}
+      canEdit={(newsletter) => canEditNewsletter(currentUserRole, currentUser?.id, newsletter)}
+      canDelete={() => canDeleteNewsletter(currentUserRole)}
+      canSendUpdate={() => currentUserRole === 'admin'}
+    />
+  );
+
   const renderContent = () => {
-    if (activeTab === 'newsletters') {
+    if (activeTab === 'newsletters' || activeTab === 'onprem') {
       if (viewMode === 'editor') {
         return (
           <NewsletterEditor
+            edition={editingNewsletter?.edition ?? edition}
             ref={editorRef}
             newsletter={editingNewsletter}
             onSave={handleSaveNewsletter}
@@ -311,42 +338,30 @@ export function ManagerDashboard({
         );
       }
 
-      if (viewMode === 'viewer' && !activeViewingNewsletter) {
+      const switcher = (
+        <EditionManagerSwitch
+          edition={edition}
+          onChange={(next) => {
+            handleBackToList();
+            onTabChange(next === 'onprem' ? 'onprem' : 'newsletters');
+          }}
+        />
+      );
+
+      if (edition === 'onprem') {
         return (
-          <NewsletterList
-            newsletters={newsletters}
-            onCreate={handleCreateNewsletter}
-            onEdit={handleEditNewsletter}
-            onDelete={handleDeleteNewsletter}
-            onSendUpdate={handleSendNewsletterUpdate}
-            onView={handleViewNewsletter}
-            onEditIntent={(newsletter) => { NewsletterEditor.preload(); prefetchNewsletter(newsletter.id); }}
-            onViewIntent={(newsletter) => { NewsletterViewer.preload(); prefetchNewsletter(newsletter.id); }}
-            onTogglePublish={handleTogglePublish}
-            canCreate={canCreateNewsletter(currentUserRole)}
-            canEdit={(newsletter) => canEditNewsletter(currentUserRole, currentUser?.id, newsletter)}
-            canDelete={() => canDeleteNewsletter(currentUserRole)}
-            canSendUpdate={() => currentUserRole === 'admin'}
-          />
+          <div className="space-y-6">
+            {switcher}
+            <OnPremManager currentUser={currentUser} currentUserRole={currentUserRole} articles={renderNewsletterList()} />
+          </div>
         );
       }
 
       return (
-        <NewsletterList
-          newsletters={newsletters}
-          onCreate={handleCreateNewsletter}
-          onEdit={handleEditNewsletter}
-          onDelete={handleDeleteNewsletter}
-          onSendUpdate={handleSendNewsletterUpdate}
-          onView={handleViewNewsletter}
-          onEditIntent={(newsletter) => { NewsletterEditor.preload(); prefetchNewsletter(newsletter.id); }}
-          onViewIntent={(newsletter) => { NewsletterViewer.preload(); prefetchNewsletter(newsletter.id); }}
-          onTogglePublish={handleTogglePublish}
-          canCreate={canCreateNewsletter(currentUserRole)}
-          canEdit={(newsletter) => canEditNewsletter(currentUserRole, currentUser?.id, newsletter)}
-          canDelete={() => canDeleteNewsletter(currentUserRole)}
-          canSendUpdate={() => currentUserRole === 'admin'}
-        />
+        <div className="space-y-6">
+          {switcher}
+          {renderNewsletterList()}
+        </div>
       );
     }
 
@@ -447,7 +462,7 @@ export function ManagerDashboard({
                 onFocus={() => prepareTab(tab.id)}
                 onClick={() => {
                   requestLeaveEditor(() => {
-                    onTabChange(tab.id);
+                    onTabChange(tab.id === 'newsletters' && activeTab === 'onprem' ? 'onprem' : tab.id);
                     if (tab.id !== 'newsletters') {
                       setViewMode('list');
                     }
@@ -455,7 +470,7 @@ export function ManagerDashboard({
                   });
                 }}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition-all ${
-                  activeTab === tab.id
+                  activeTab === tab.id || (tab.id === 'newsletters' && activeTab === 'onprem')
                     ? 'bg-[var(--primary-accent)]/15 text-[var(--primary-accent)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-pill-hover)] hover:text-[var(--text-primary)]'
                 }`}

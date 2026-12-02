@@ -2,6 +2,7 @@ import { autodate, bool, email, file, json, number, text } from './schema-fields
 import { COMMUNITY_COLLECTION_SCHEMAS } from './community-schema.mjs';
 import { ACCESS_TOKENS_SCHEMA } from './access-token-schema.mjs';
 import { NOTIFICATION_COLLECTION_SCHEMAS } from './notification-schema.mjs';
+import { ONPREM_COLLECTION_SCHEMAS } from './onprem-schema.mjs';
 
 export const PROJECTS_SCHEMA = {
   name: 'projects',
@@ -49,6 +50,10 @@ export const NEWSLETTERS_SCHEMA = {
     text('author'),
     text('authorAvatar', 20000000),
     text('textAlignment', 20),
+    // "" or "internet" is the Internet edition; "onprem" is the On-Prem edition.
+    text('edition', 20),
+    // Up to two onprem_badges ids shown over an On-Prem article cover.
+    json('badges'),
     text('createdById'),
     text('publishedAt'),
     text('readTime'),
@@ -270,4 +275,5 @@ export const APP_COLLECTION_SCHEMAS = [
   NEWSLETTER_IMPORT_JOBS_SCHEMA,
   NEWSLETTER_IMPORTS_SCHEMA,
   ...COMMUNITY_COLLECTION_SCHEMAS,
+  ...ONPREM_COLLECTION_SCHEMAS,
 ];

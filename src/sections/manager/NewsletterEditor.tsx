@@ -22,6 +22,8 @@ import { AdvancedEditor, type AdvancedEditorHandle } from '../../components/edit
 import { FileUploadZone } from '../../components/upload/FileUploadZone';
 import { toast } from 'sonner';
 import type { Newsletter, NewsletterEvent, NewsletterFormData, NewsletterPoll } from '../../types/newsletter';
+import type { NewsletterEdition } from '../../types/onprem';
+import { DivisionFieldPicker } from './onprem/DivisionFieldPicker';
 import '../../components/editor/EditorStyles.css';
 
 function normalizeFormData(data: NewsletterFormData) {
@@ -33,6 +35,7 @@ function normalizeFormData(data: NewsletterFormData) {
     coverImage: data.coverImage.trim(),
     tags: data.tags,
     status: data.status,
+    badges: data.badges ?? [],
     poll: data.poll ? {
       question: data.poll.question.trim(),
       options: data.poll.options.map((o) => ({ id: o.id, text: o.text.trim() })),
@@ -73,6 +76,8 @@ interface NewsletterEditorProps {
   onUploadPresentation?: (id: string, file: File) => Promise<{ newsletter: Newsletter; url: string; fileName: string; previewUrls?: string[]; previewStatus?: 'ready' | 'failed'; previewError?: string } | null> | { newsletter: Newsletter; url: string; fileName: string; previewUrls?: string[]; previewStatus?: 'ready' | 'failed'; previewError?: string } | null;
   onCancel: () => void;
   isEditing?: boolean;
+  /** On-Prem articles also choose division/field badges. */
+  edition?: NewsletterEdition;
 }
 
 export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEditorProps>(function NewsletterEditor({
@@ -82,6 +87,7 @@ export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEdi
   onAutoSave,
   onUploadPresentation,
   onCancel,
+  edition = 'internet',
   isEditing = false 
 }, ref) {
   const { formatDate, isRTL, t } = useLocale();
@@ -96,6 +102,8 @@ export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEdi
     status: 'draft',
     poll: null,
     event: null,
+    edition,
+    badges: [],
   });
   const [tagInput, setTagInput] = useState('');
   const [autoSaveDraftId, setAutoSaveDraftId] = useState<string | null>(newsletter?.id ?? null);
@@ -119,6 +127,7 @@ export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEdi
         status: newsletter.status,
         poll: newsletter.poll ?? null,
         event: newsletter.event ?? null,
+        badges: newsletter.badges ?? [],
       }))
     : null;
   const currentSnapshot = JSON.stringify(normalizeFormData(formData));
@@ -142,6 +151,8 @@ export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEdi
           status: newsletter.status,
           poll: newsletter.poll ? JSON.parse(JSON.stringify(newsletter.poll)) : null,
           event: newsletter.event ? JSON.parse(JSON.stringify(newsletter.event)) : null,
+          edition: newsletter.edition ?? 'internet',
+          badges: [...(newsletter.badges ?? [])],
         });
         setAutoSaveDraftId(newsletter.id);
       });
@@ -683,6 +694,15 @@ export const NewsletterEditor = forwardRef<NewsletterEditorHandle, NewsletterEdi
             maxSize={10}
           />
         </div>
+
+        {/* On-Prem: division & field images shown over the cover */}
+        {formData.edition === 'onprem' ? (
+          <DivisionFieldPicker
+            value={formData.badges ?? []}
+            onChange={(badges) => setFormData(prev => ({ ...prev, badges }))}
+            coverImage={formData.coverImage}
+          />
+        ) : null}
 
         {/* Author */}
         <div>

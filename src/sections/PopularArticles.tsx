@@ -80,7 +80,7 @@ export const PopularArticles = memo(function PopularArticles({ newsletters, onAr
                 </div>
               </div>
               <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-card-alt)]">
-                {article.edition === 'onprem' ? <BadgeOverlay badgeIds={article.badges} size="sm" className="top-1 left-1 right-1 justify-end gap-1 [&>div]:size-6 [&>div]:p-0.5 [&>div]:rounded-md" /> : null}
+                {article.edition === 'onprem' ? <BadgeOverlay badgeIds={article.badges} size="xs" className="top-1 left-1 right-1 justify-end gap-1" /> : null}
                 <img
                   loading="lazy"
                   decoding="async"

@@ -15,11 +15,31 @@ interface LinkCardProps {
   onOpen?: () => void;
 }
 
-/** One hyperlink card; also used as the live preview in Manage. */
+/**
+ * One hyperlink card; also used as the live preview in Manage. A card shows
+ * either its icon on a tint of its color, or an uploaded background image.
+ */
 export function OnPremLinkCard({ card, pageType, onOpen }: LinkCardProps) {
   const { isRTL, locale } = useLocale();
   const color = card.color || 'var(--primary-accent)';
   const icon = pageType ? FALLBACK_ICONS[pageType] : undefined;
+  const arrowClass = cn('relative mt-3 size-4 transition-transform', isRTL ? 'rtl-rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1');
+
+  if (card.image) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="group relative isolate flex h-full min-h-[132px] flex-col justify-end overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card-alt)] p-4 text-start shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-card)]"
+      >
+        <img src={card.image} alt="" className="absolute inset-0 -z-10 size-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <span className="pointer-events-none absolute inset-0 -z-10 bg-linear-to-t/srgb from-black/80 via-black/35 to-black/5" />
+        <span className="relative mb-1 text-sm font-extrabold leading-snug text-white drop-shadow-sm" dir="auto">{cardTitle(card, locale)}</span>
+        <span className="relative line-clamp-2 text-xs leading-relaxed text-white/80" dir="auto">{cardDescription(card, locale)}</span>
+        <HugeiconsIcon icon={ArrowRight01Icon} className={cn(arrowClass, 'text-white/80 group-hover:text-white')} />
+      </button>
+    );
+  }
 
   return (
     <button
@@ -28,17 +48,13 @@ export function OnPremLinkCard({ card, pageType, onOpen }: LinkCardProps) {
       className="group relative flex h-full min-h-[132px] flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-start shadow-xs transition-all hover:-translate-y-0.5 hover:border-[color:var(--card-color)] hover:shadow-[var(--shadow-card)]"
       style={{ '--card-color': color } as React.CSSProperties}
     >
-      <span className="pointer-events-none absolute inset-x-0 top-0 h-1" style={{ background: color }} />
       <span className="pointer-events-none absolute -end-8 -top-8 size-24 rounded-full opacity-15 blur-2xl transition-opacity group-hover:opacity-30" style={{ background: color }} />
       <span className="relative mb-3 flex size-10 items-center justify-center rounded-xl text-xl" style={{ background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}>
-        {card.image ? <img src={card.image} alt="" className="size-7 object-contain" /> : card.icon ? <span aria-hidden="true">{card.icon}</span> : icon ? <HugeiconsIcon icon={icon} className="size-5" /> : null}
+        {card.icon ? <span aria-hidden="true">{card.icon}</span> : icon ? <HugeiconsIcon icon={icon} className="size-5" /> : null}
       </span>
       <span className="relative mb-1 text-sm font-extrabold leading-snug text-[var(--text-primary)]" dir="auto">{cardTitle(card, locale)}</span>
       <span className="relative line-clamp-2 flex-1 text-xs leading-relaxed text-[var(--text-secondary)]" dir="auto">{cardDescription(card, locale)}</span>
-      <HugeiconsIcon
-        icon={ArrowRight01Icon}
-        className={cn('relative mt-3 size-4 text-[var(--text-muted)] transition-transform group-hover:text-[color:var(--card-color)]', isRTL ? 'rtl-rotate-180 group-hover:-translate-x-1' : 'group-hover:translate-x-1')}
-      />
+      <HugeiconsIcon icon={ArrowRight01Icon} className={cn(arrowClass, 'text-[var(--text-muted)] group-hover:text-[color:var(--card-color)]')} />
     </button>
   );
 }

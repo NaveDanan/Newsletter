@@ -22,6 +22,8 @@ export interface OnPremBadge {
   nameHe: string;
   nameEn: string;
   imageUrl: string;
+  /** The division a field belongs to; always empty for divisions. */
+  divisionId: string;
   hidden: boolean;
   order: number;
 }
@@ -64,6 +66,7 @@ export interface OnPremCard {
   pageId: string;
   icon: string;
   color: string;
+  /** An uploaded background image (data URL). When set it replaces the icon and color. */
   image: string;
   hidden: boolean;
   order: number;

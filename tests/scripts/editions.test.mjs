@@ -60,3 +60,17 @@ test('media entries play uploads, YouTube links, and direct video URLs', () => {
   assert.equal(mediaEmbed({ url: '', fileName: 'a.mp4' }, { 'a.mp4': '/api/files/x/a.mp4' }).src, '/api/files/x/a.mp4');
   assert.equal(mediaEmbed({ url: 'javascript:alert(1)' }, {}).kind, 'none');
 });
+
+test('fields are listed under their division, unassigned fields last', () => {
+  const { groupFieldsByDivision } = load('src/lib/editions.ts');
+  const badge = (id, kind, divisionId = '') => ({ id, kind, divisionId, nameHe: id, nameEn: id, imageUrl: '', hidden: false, order: 0 });
+  const groups = groupFieldsByDivision([
+    badge('air', 'division'), badge('sea', 'division'), badge('land', 'division'),
+    badge('ai', 'field', 'sea'), badge('cyber', 'field', 'air'), badge('infra', 'field', 'sea'),
+    badge('legacy', 'field'), badge('orphan', 'field', 'deleted-division'),
+  ]);
+  // Arrays built inside the vm context fail strict equality, so copy them out.
+  assert.deepEqual(Array.from(groups, (group) => group.division?.id ?? null), ['air', 'sea', null], 'divisions without fields are left out');
+  assert.deepEqual(Array.from(groups[1].fields, (field) => field.id), ['ai', 'infra']);
+  assert.deepEqual(Array.from(groups[2].fields, (field) => field.id), ['legacy', 'orphan']);
+});

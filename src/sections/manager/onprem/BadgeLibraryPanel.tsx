@@ -1,9 +1,10 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, Edit02Icon, EyeIcon, ViewOffIcon } from '@hugeicons/core-free-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useOnPremBadges } from '@/hooks/useOnPrem';
+import { badgeName, groupFieldsByDivision } from '@/lib/editions';
 import { createBadge, deleteBadge, updateBadge } from '@/lib/pocketbase/onprem';
 import { cn } from '@/lib/utils';
 import type { BadgeKind, OnPremBadge } from '@/types/onprem';
@@ -14,16 +15,18 @@ interface Draft {
   kind: BadgeKind;
   nameHe: string;
   nameEn: string;
+  divisionId: string;
   file: File | null;
   preview: string;
 }
 
-const emptyDraft = (kind: BadgeKind): Draft => ({ id: null, kind, nameHe: '', nameEn: '', file: null, preview: '' });
+const emptyDraft = (kind: BadgeKind): Draft => ({ id: null, kind, nameHe: '', nameEn: '', divisionId: '', file: null, preview: '' });
 
-/** The predefined division and field images authors pick from. */
+/** The predefined division and field images authors pick from. Each field belongs to a division. */
 export function BadgeLibraryPanel() {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const { badges } = useOnPremBadges();
+  const divisions = badges.filter((badge) => badge.kind === 'division');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -37,13 +40,19 @@ export function BadgeLibraryPanel() {
       toast.error(t('manager.onprem.library.required'));
       return;
     }
+    const divisionId = draft.kind === 'field' ? draft.divisionId : '';
+    if (draft.kind === 'field' && !divisions.some((division) => division.id === divisionId)) {
+      toast.error(t('manager.onprem.library.divisionRequired'));
+      return;
+    }
     setSaving(true);
     try {
       if (draft.id) {
-        await updateBadge(draft.id, { kind: draft.kind, nameHe: draft.nameHe, nameEn: draft.nameEn, image: draft.file });
+        await updateBadge(draft.id, { kind: draft.kind, nameHe: draft.nameHe, nameEn: draft.nameEn, divisionId, image: draft.file });
       } else {
-        const order = badges.filter((badge) => badge.kind === draft.kind).reduce((max, badge) => Math.max(max, badge.order), 0) + 1;
-        await createBadge({ kind: draft.kind, nameHe: draft.nameHe, nameEn: draft.nameEn, image: draft.file, hidden: false, order });
+        const siblings = badges.filter((badge) => badge.kind === draft.kind && (draft.kind === 'division' || badge.divisionId === divisionId));
+        const order = siblings.reduce((max, badge) => Math.max(max, badge.order), 0) + 1;
+        await createBadge({ kind: draft.kind, nameHe: draft.nameHe, nameEn: draft.nameEn, divisionId, image: draft.file, hidden: false, order });
       }
       toast.success(t('manager.onprem.saved'));
       setDraft(null);
@@ -83,6 +92,19 @@ export function BadgeLibraryPanel() {
   const toggleHidden = async (badge: OnPremBadge) => {
     try { await updateBadge(badge.id, { hidden: !badge.hidden }); } catch { toast.error(t('manager.onprem.saveFailed')); }
   };
+
+  const fieldGroups = groupFieldsByDivision(badges);
+
+  // Reordering moves a badge among its siblings: divisions, or the fields of one division.
+  const renderActions = (badge: OnPremBadge, group: OnPremBadge[], index: number) => (
+    <div className="flex items-center">
+      <IconButton label={t('manager.onprem.moveUp')} icon={ArrowUp01Icon} disabled={index === 0} onClick={() => move(group, index, -1)} />
+      <IconButton label={t('manager.onprem.moveDown')} icon={ArrowDown01Icon} disabled={index === group.length - 1} onClick={() => move(group, index, 1)} />
+      <IconButton label={t('manager.onprem.hidden')} icon={badge.hidden ? ViewOffIcon : EyeIcon} onClick={() => toggleHidden(badge)} />
+      <IconButton label={t('manager.onprem.edit')} icon={Edit02Icon} onClick={() => setDraft({ id: badge.id, kind: badge.kind, nameHe: badge.nameHe, nameEn: badge.nameEn, divisionId: badge.divisionId, file: null, preview: badge.imageUrl })} />
+      <IconButton label={confirmDelete === badge.id ? t('manager.onprem.confirmDelete') : t('manager.onprem.delete')} icon={Delete02Icon} danger={confirmDelete === badge.id} onClick={() => remove(badge)} />
+    </div>
+  );
 
   return (
     <Panel
@@ -131,6 +153,22 @@ export function BadgeLibraryPanel() {
                 ))}
               </div>
             </Field>
+            {draft.kind === 'field' ? (
+              <Field
+                label={t('onprem.division')}
+                className="sm:col-span-2"
+                hint={divisions.length === 0 ? t('manager.onprem.library.noDivisions') : undefined}
+              >
+                <select
+                  value={divisions.some((division) => division.id === draft.divisionId) ? draft.divisionId : ''}
+                  onChange={(event) => setDraft((current) => current && ({ ...current, divisionId: event.target.value }))}
+                  className={inputClass}
+                >
+                  <option value="">{t('manager.onprem.library.chooseDivision')}</option>
+                  {divisions.map((division) => <option key={division.id} value={division.id}>{badgeName(division, locale)}</option>)}
+                </select>
+              </Field>
+            ) : null}
             <Field label={t('manager.onprem.library.nameHe')}>
               <input dir="rtl" value={draft.nameHe} onChange={(event) => setDraft((current) => current && ({ ...current, nameHe: event.target.value }))} className={inputClass} />
             </Field>
@@ -146,41 +184,57 @@ export function BadgeLibraryPanel() {
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {(['division', 'field'] as const).map((kind) => {
-          const group = badges.filter((badge) => badge.kind === kind);
-          return (
-            <div key={kind} className="space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t(kind === 'division' ? 'onprem.divisions' : 'onprem.fields')}</p>
-              {group.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-muted)]">
-                  {t('manager.onprem.library.empty', { kind: t(kind === 'division' ? 'onprem.division' : 'onprem.field').toLowerCase() })}
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t('onprem.divisions')}</p>
+          {divisions.length === 0 ? (
+            <EmptyGroup>{t('manager.onprem.library.empty', { kind: t('onprem.division').toLowerCase() })}</EmptyGroup>
+          ) : (
+            <BadgeList badges={divisions} renderActions={renderActions} />
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t('onprem.fields')}</p>
+          {fieldGroups.length === 0 ? (
+            <EmptyGroup>{t('manager.onprem.library.empty', { kind: t('onprem.field').toLowerCase() })}</EmptyGroup>
+          ) : fieldGroups.map(({ division, fields }) => (
+            <div key={division?.id ?? 'unassigned'} className="space-y-2">
+              <div className="flex items-center gap-2">
+                {division ? <img src={division.imageUrl} alt="" className="size-5 shrink-0 object-contain" /> : null}
+                <p className={cn('text-xs font-bold', division ? 'text-[var(--text-primary)]' : 'text-amber-600 dark:text-amber-300')} dir="auto">
+                  {division ? badgeName(division, locale) : t('onprem.noDivision')}
                 </p>
-              ) : (
-                <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
-                  {group.map((badge, index) => (
-                    <li key={badge.id} className={cn('flex items-center gap-3 p-3', badge.hidden && 'opacity-60')}>
-                      <img src={badge.imageUrl} alt="" className="size-11 shrink-0 rounded-xl bg-white object-contain p-1 shadow-xs" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-[var(--text-primary)]" dir="rtl">{badge.nameHe}</p>
-                        <p className="truncate text-xs text-[var(--text-secondary)]" dir="ltr">{badge.nameEn}</p>
-                      </div>
-                      {badge.hidden ? <StatusPill tone="muted">{t('manager.onprem.hidden')}</StatusPill> : null}
-                      <div className="flex items-center">
-                        <IconButton label={t('manager.onprem.moveUp')} icon={ArrowUp01Icon} disabled={index === 0} onClick={() => move(group, index, -1)} />
-                        <IconButton label={t('manager.onprem.moveDown')} icon={ArrowDown01Icon} disabled={index === group.length - 1} onClick={() => move(group, index, 1)} />
-                        <IconButton label={t('manager.onprem.hidden')} icon={badge.hidden ? ViewOffIcon : EyeIcon} onClick={() => toggleHidden(badge)} />
-                        <IconButton label={t('manager.onprem.edit')} icon={Edit02Icon} onClick={() => setDraft({ id: badge.id, kind: badge.kind, nameHe: badge.nameHe, nameEn: badge.nameEn, file: null, preview: badge.imageUrl })} />
-                        <IconButton label={confirmDelete === badge.id ? t('manager.onprem.confirmDelete') : t('manager.onprem.delete')} icon={Delete02Icon} danger={confirmDelete === badge.id} onClick={() => remove(badge)} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              </div>
+              {division ? null : <p className="text-xs text-[var(--text-muted)]">{t('manager.onprem.library.unassigned')}</p>}
+              <BadgeList badges={fields} renderActions={renderActions} />
             </div>
-          );
-        })}
+          ))}
+        </div>
       </div>
     </Panel>
+  );
+}
+
+function EmptyGroup({ children }: { children: ReactNode }) {
+  return <p className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-muted)]">{children}</p>;
+}
+
+function BadgeList({ badges, renderActions }: { badges: OnPremBadge[]; renderActions: (badge: OnPremBadge, group: OnPremBadge[], index: number) => ReactNode }) {
+  const { t } = useLocale();
+  return (
+    <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
+      {badges.map((badge, index) => (
+        <li key={badge.id} className={cn('flex items-center gap-3 p-3', badge.hidden && 'opacity-60')}>
+          <img src={badge.imageUrl} alt="" className="size-11 shrink-0 rounded-xl bg-white object-contain p-1 shadow-xs" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-[var(--text-primary)]" dir="rtl">{badge.nameHe}</p>
+            <p className="truncate text-xs text-[var(--text-secondary)]" dir="ltr">{badge.nameEn}</p>
+          </div>
+          {badge.hidden ? <StatusPill tone="muted">{t('manager.onprem.hidden')}</StatusPill> : null}
+          {renderActions(badge, badges, index)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

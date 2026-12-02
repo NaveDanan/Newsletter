@@ -136,6 +136,49 @@ function getAuthId(auth) {
   return auth && auth.id ? String(auth.id) : '';
 }
 
+// `badge` is a comma-separated list of On-Prem division and field ids. An
+// article matches when it carries any selected division (if any is selected)
+// and any selected field (if any is selected). Ids that are no longer in the
+// library are ignored; a selection of only unknown ids matches nothing.
+var MAX_FILTER_BADGES = 50;
+
+function buildBadgeFilter(e, raw, params) {
+  if (!raw) return { filter: '', sql: '' };
+  var ids = String(raw).split(',').map(function (id) { return id.trim(); }).filter(function (id, index, list) {
+    return id && list.indexOf(id) === index;
+  });
+  if (ids.length > MAX_FILTER_BADGES) throw new BadRequestError('Too many newsletter badges.');
+  ids.forEach(function (id) {
+    if (!/^[a-zA-Z0-9_]{1,64}$/.test(id)) throw new BadRequestError('Unknown newsletter badge.');
+  });
+  if (ids.length === 0) return { filter: '', sql: '' };
+
+  var kinds = { division: [], field: [] };
+  var records = [];
+  try { records = e.app.findRecordsByIds('onprem_badges', ids); } catch (_) { records = []; }
+  records.forEach(function (record) {
+    kinds[record.getString('kind') === 'field' ? 'field' : 'division'].push(record.id);
+  });
+  if (kinds.division.length === 0 && kinds.field.length === 0) {
+    return { filter: ' && id = ""', sql: " AND id = ''" };
+  }
+
+  var filter = '';
+  var sql = '';
+  ['division', 'field'].forEach(function (kind) {
+    var names = kinds[kind].map(function (id, index) {
+      var name = 'badge_' + kind + '_' + index;
+      params[name] = id;
+      return name;
+    });
+    if (names.length === 0) return;
+    filter += ' && (' + names.map(function (name) { return 'badges ?= {:' + name + '}'; }).join(' || ') + ')';
+    sql += " AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(badges) THEN badges ELSE '[]' END) WHERE value IN ("
+      + names.map(function (name) { return '{:' + name + '}'; }).join(', ') + '))';
+  });
+  return { filter: filter, sql: sql };
+}
+
 function getQueryValue(e, key, fallback) {
   try {
     var query = e.requestInfo && e.requestInfo().query;
@@ -778,13 +821,9 @@ function newsletterListData(e, publishedOnly) {
       sqlFilter += " AND COALESCE(edition, '') != 'onprem'";
     }
   }
-  var badge = getQueryValue(e, 'badge', '');
-  if (badge) {
-    if (!/^[a-zA-Z0-9_]{1,64}$/.test(badge)) throw new BadRequestError('Unknown newsletter badge.');
-    params.badge = badge;
-    filter += ' && badges ?= {:badge}';
-    sqlFilter += " AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(badges) THEN badges ELSE '[]' END) WHERE value = {:badge})";
-  }
+  var badgeFilter = buildBadgeFilter(e, getQueryValue(e, 'badge', ''), params);
+  filter += badgeFilter.filter;
+  sqlFilter += badgeFilter.sql;
   // These predicates are constructed above from validated statuses and record
   // IDs. Record filters use &&/||; dbx expressions use SQL AND/OR.
   var total = e.app.countRecords('newsletters', $dbx.exp(sqlFilter, params));

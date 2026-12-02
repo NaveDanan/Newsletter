@@ -39,6 +39,8 @@ export const ONPREM_BADGES_SCHEMA = {
     text('nameHe', 500),
     text('nameEn', 500),
     file('image', 1, 5242880, IMAGE_TYPES),
+    // Every field belongs to one division; empty for divisions themselves.
+    text('divisionId', 255),
     bool('hidden'),
     number('order'),
   ],
@@ -88,6 +90,7 @@ export const ONPREM_CARDS_SCHEMA = {
     text('pageId', 255),
     text('icon', 50),
     text('color', 20),
+    // A background image (data URL) that replaces the icon and color.
     text('image', 20000000),
     bool('hidden'),
     number('order'),

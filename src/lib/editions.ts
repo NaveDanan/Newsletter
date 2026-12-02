@@ -47,6 +47,27 @@ export function badgeName(badge: OnPremBadge, locale: Locale): string {
   return (locale === 'he' ? badge.nameHe : badge.nameEn) || badge.nameEn || badge.nameHe;
 }
 
+export interface DivisionFieldGroup {
+  /** null collects fields whose division is missing or was deleted. */
+  division: OnPremBadge | null;
+  fields: OnPremBadge[];
+}
+
+/**
+ * Fields grouped under their division, in library order. Divisions without
+ * fields are left out; unassigned fields come last.
+ */
+export function groupFieldsByDivision(badges: OnPremBadge[]): DivisionFieldGroup[] {
+  const divisions = badges.filter((badge) => badge.kind === 'division');
+  const fields = badges.filter((badge) => badge.kind === 'field');
+  const known = new Set(divisions.map((division) => division.id));
+  const groups: DivisionFieldGroup[] = divisions
+    .map((division) => ({ division, fields: fields.filter((field) => field.divisionId === division.id) }))
+    .filter((group) => group.fields.length > 0);
+  const unassigned = fields.filter((field) => !known.has(field.divisionId));
+  return unassigned.length > 0 ? [...groups, { division: null, fields: unassigned }] : groups;
+}
+
 export function cardTitle(card: OnPremCard, locale: Locale): string {
   return (locale === 'he' ? card.titleHe : card.titleEn) || card.titleEn || card.titleHe;
 }

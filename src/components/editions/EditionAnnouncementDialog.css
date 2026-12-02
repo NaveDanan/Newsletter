@@ -1,0 +1,463 @@
+/*
+ * The edition announcement. The whole dialog wears the accent of the selected
+ * card (set as --intro-* on .edition-intro); choosing the other card sweeps a
+ * diagonal brush across the dialog and the accent changes as it passes.
+ * Surfaces use the app's theme tokens, so the dialog follows light and dark.
+ */
+
+.edition-intro-scrim {
+  background-image: radial-gradient(circle at 50% 48%, rgba(9, 9, 11, 0.32) 0%, rgba(9, 9, 11, 0.8) 100%);
+}
+
+.edition-intro {
+  display: block;
+  width: min(500px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border-radius: 24px;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 30px 72px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  transition: border-color 0.35s ease, box-shadow 0.4s ease;
+}
+
+:root:not([data-theme="light"]) .edition-intro {
+  box-shadow: 0 30px 72px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+/* A quick glint on the rim as the brush crosses the middle. */
+.edition-intro.is-glinting {
+  border-color: var(--intro-accent-bright);
+  box-shadow: 0 30px 72px rgba(0, 0, 0, 0.6), 0 0 24px -4px var(--intro-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ---- Header: one gradient layer per edition, cross-faded ---------------- */
+
+.edition-intro-hero {
+  position: relative;
+  padding: 24px 26px 26px;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.edition-intro-hero-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.edition-intro-hero-layer[data-active="true"] {
+  opacity: 1;
+}
+
+.edition-intro-hero-content {
+  position: relative;
+  z-index: 2;
+}
+
+.edition-intro-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  background-color: var(--intro-accent);
+  color: var(--intro-contrast);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 6px 14px;
+  box-shadow: 0 2px 16px var(--intro-accent-glow);
+  user-select: none;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease, color 0.35s ease;
+}
+
+.edition-intro-grid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.edition-intro-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 22px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border-subtle);
+  background-color: var(--bg-card);
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.25s ease,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.edition-intro-card:hover {
+  background-color: var(--bg-card-alt);
+  border-color: var(--intro-accent-border);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+
+.edition-intro-card:active {
+  transform: scale(0.975);
+}
+
+.edition-intro-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--intro-focus);
+}
+
+.edition-intro-card.is-selected {
+  background-color: color-mix(in srgb, var(--intro-accent) 6%, var(--bg-card));
+  border-color: var(--intro-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 24px var(--intro-accent-shadow), 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+
+.edition-intro-card.is-selected:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--intro-focus), 0 0 24px var(--intro-accent-shadow);
+}
+
+.edition-intro-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 13px;
+  border-radius: 999px;
+  background-color: var(--intro-accent-soft);
+  color: var(--intro-accent);
+  transition:
+    background-color 0.35s ease,
+    color 0.35s ease,
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s ease;
+}
+
+.edition-intro-card:hover .edition-intro-icon {
+  background-color: var(--intro-accent-soft-hover);
+}
+
+.edition-intro-card.is-selected .edition-intro-icon {
+  transform: scale(1.05);
+  background-color: var(--intro-accent-soft-hover);
+  box-shadow: 0 0 16px var(--intro-accent-shadow);
+}
+
+.edition-intro-card-label {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+/* ---- Body and footer ---------------------------------------------------- */
+
+.edition-intro-body {
+  padding: 28px 28px 26px;
+  text-align: start;
+}
+
+.edition-intro-title {
+  margin: 0 0 14px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--text-primary);
+}
+
+.edition-intro-text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.edition-intro-text + .edition-intro-text {
+  margin-top: 14px;
+}
+
+.edition-intro-footer {
+  margin-top: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.edition-intro-check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.edition-intro-check-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.edition-intro-check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--text-muted);
+  background-color: transparent;
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.edition-intro-check:hover .edition-intro-check-box {
+  border-color: var(--text-secondary);
+}
+
+.edition-intro-check-input:checked + .edition-intro-check-box {
+  background-color: var(--intro-accent);
+  border-color: var(--intro-accent);
+  box-shadow: 0 0 12px var(--intro-accent-glow);
+}
+
+.edition-intro-check-input:focus-visible + .edition-intro-check-box {
+  box-shadow: 0 0 0 3px var(--intro-focus);
+}
+
+.edition-intro-check-box svg {
+  color: var(--intro-contrast);
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.edition-intro-check-input:checked + .edition-intro-check-box svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.edition-intro-check-label {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--text-secondary);
+  transition: color 0.16s ease;
+}
+
+.edition-intro-check:hover .edition-intro-check-label {
+  color: var(--text-primary);
+}
+
+.edition-intro-cta {
+  border: none;
+  border-radius: 999px;
+  background-color: var(--intro-accent);
+  color: var(--intro-contrast);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 12px 28px;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  box-shadow: 0 0 28px var(--intro-accent-glow);
+  transition: background-color 0.3s ease, color 0.3s ease, transform 0.18s ease, box-shadow 0.3s ease;
+}
+
+.edition-intro-cta:hover {
+  background-color: var(--intro-accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 0 34px var(--intro-accent-glow-strong);
+}
+
+.edition-intro-cta:active {
+  transform: scale(0.97);
+}
+
+.edition-intro-cta:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--intro-focus), 0 0 28px var(--intro-accent-glow);
+}
+
+/* ---- The brush: bright diagonal stripes that sweep across the dialog ---- */
+
+.edition-intro-brush {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.edition-intro-brush-band {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 280px;
+  height: 190%;
+  margin-top: -95%;
+  margin-left: -140px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  will-change: transform, opacity;
+  transform: translate3d(460px, 0, 0) rotate(-28deg);
+}
+
+.edition-intro-brush.sweep-from-right .edition-intro-brush-band {
+  animation: edition-intro-sweep-from-right 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.edition-intro-brush.sweep-from-left .edition-intro-brush-band {
+  animation: edition-intro-sweep-from-left 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.edition-intro-brush-bloom {
+  position: absolute;
+  inset: 0 -70px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--b-bloom-deep) 24%,
+    var(--b-bloom) 46%,
+    rgba(255, 255, 255, 0.65) 52%,
+    var(--b-bloom) 62%,
+    var(--b-bloom-deep) 80%,
+    transparent 100%
+  );
+  filter: blur(18px);
+  opacity: 0.95;
+}
+
+.edition-intro-brush-stripes {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+/* Screen blending lights up a dark dialog; on a light one it would wash out. */
+:root:not([data-theme="light"]) .edition-intro-brush-bloom,
+:root:not([data-theme="light"]) .edition-intro-brush-stripes {
+  mix-blend-mode: screen;
+}
+
+.edition-intro-brush-stripes > span {
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.edition-intro-brush-stripes > span:nth-child(1) {
+  width: 2.5px;
+  margin-right: 9px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.9), 0 0 18px var(--b-mid);
+}
+
+.edition-intro-brush-stripes > span:nth-child(2) {
+  width: 12px;
+  margin-right: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.35), var(--b-light), rgba(255, 255, 255, 0.92));
+  box-shadow: 0 0 14px var(--b-mid);
+}
+
+.edition-intro-brush-stripes > span:nth-child(3) {
+  width: 4px;
+  margin-right: 10px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.95), 0 0 22px var(--b-core);
+}
+
+.edition-intro-brush-stripes > span:nth-child(4) {
+  width: 36px;
+  margin-right: 9px;
+  background: linear-gradient(90deg, var(--b-core) 0%, var(--b-mid) 30%, rgba(255, 255, 255, 0.96) 52%, var(--b-light) 74%, var(--b-core) 100%);
+  box-shadow: 0 0 24px var(--b-bloom), 0 0 12px rgba(255, 255, 255, 0.75);
+}
+
+.edition-intro-brush-stripes > span:nth-child(5) {
+  width: 20px;
+  margin-right: 10px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.9), var(--b-mid), var(--b-core));
+  box-shadow: 0 0 16px var(--b-bloom-deep);
+}
+
+.edition-intro-brush-stripes > span:nth-child(6) {
+  width: 4px;
+  margin-right: 8px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 0 10px var(--b-light);
+}
+
+.edition-intro-brush-stripes > span:nth-child(7) {
+  width: 9px;
+  margin-right: 12px;
+  background: linear-gradient(90deg, var(--b-light), rgba(255, 255, 255, 0.55));
+  opacity: 0.82;
+}
+
+.edition-intro-brush-stripes > span:nth-child(8) {
+  width: 2.5px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 8px var(--b-mid);
+}
+
+@keyframes edition-intro-sweep-from-right {
+  0% { transform: translate3d(460px, 0, 0) rotate(-28deg); opacity: 0.35; }
+  16% { opacity: 1; }
+  84% { opacity: 0.95; }
+  100% { transform: translate3d(-460px, 0, 0) rotate(-28deg); opacity: 0; }
+}
+
+@keyframes edition-intro-sweep-from-left {
+  0% { transform: translate3d(-460px, 0, 0) rotate(-28deg); opacity: 0.35; }
+  16% { opacity: 1; }
+  84% { opacity: 0.95; }
+  100% { transform: translate3d(460px, 0, 0) rotate(-28deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edition-intro-brush {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .edition-intro {
+    width: calc(100vw - 28px);
+  }
+  .edition-intro-hero {
+    padding: 20px 18px 22px;
+  }
+  .edition-intro-body {
+    padding: 24px 20px 22px;
+  }
+  .edition-intro-grid {
+    gap: 10px;
+  }
+  .edition-intro-card {
+    padding: 18px 12px;
+  }
+  .edition-intro-title {
+    font-size: 21px;
+  }
+  .edition-intro-footer {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+}

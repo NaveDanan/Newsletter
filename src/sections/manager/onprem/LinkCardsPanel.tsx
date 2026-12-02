@@ -2,11 +2,13 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon, Edit02Icon, EyeIcon, ViewOffIcon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { FileUploadZone } from '@/components/upload/FileUploadZone';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useOnPremCards, useOnPremPages } from '@/hooks/useOnPrem';
 import { createCard, deleteCard, updateCard, type CardInput } from '@/lib/pocketbase/onprem';
 import { cn } from '@/lib/utils';
 import { cardTitle } from '@/lib/editions';
+import { downscaleImageDataUrl } from '@/lib/image-data-url';
 import { OnPremLinkCard } from '@/sections/onprem/OnPremLinkCards';
 import type { OnPremCard } from '@/types/onprem';
 import { IconButton } from './BadgeLibraryPanel';
@@ -16,17 +18,34 @@ const COLORS = ['', '#00a3c4', '#2563eb', '#7c3aed', '#059669', '#ea580c', '#e11
 
 const emptyCard = (order: number): CardInput => ({ titleHe: '', titleEn: '', descriptionHe: '', descriptionEn: '', pageId: '', icon: '', color: '', image: '', hidden: false, order });
 
+type CardStyle = 'icon' | 'image';
+type Draft = CardInput & { id: string | null; style: CardStyle };
+
+function draftFromCard({ id, ...card }: OnPremCard): Draft {
+  return { id, ...card, style: card.image ? 'image' : 'icon' };
+}
+
+/** What the draft saves: the icon style keeps no image, so the card shows its icon and color. */
+function cardInput(draft: Draft): CardInput {
+  const { titleHe, titleEn, descriptionHe, descriptionEn, pageId, icon, color, image, hidden, order, style } = draft;
+  return { titleHe, titleEn, descriptionHe, descriptionEn, pageId, icon, color, image: style === 'icon' ? '' : image, hidden, order };
+}
+
 /** Homepage hyperlink cards; each one opens a Page Builder page. */
 export function LinkCardsPanel() {
   const { locale, t } = useLocale();
   const { cards } = useOnPremCards();
   const { pages } = useOnPremPages();
-  const [draft, setDraft] = useState<(CardInput & { id: string | null }) | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const pagesById = new Map(pages.map((page) => [page.id, page]));
 
-  const update = (patch: Partial<CardInput>) => setDraft((current) => current && ({ ...current, ...patch }));
+  const update = (patch: Partial<Draft>) => setDraft((current) => current && ({ ...current, ...patch }));
+
+  const setBackground = async (dataUrl: string) => {
+    update({ image: dataUrl ? await downscaleImageDataUrl(dataUrl) : '' });
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -34,7 +53,12 @@ export function LinkCardsPanel() {
       toast.error(t('manager.onprem.cards.required'));
       return;
     }
-    const { id, ...input } = draft;
+    if (draft.style === 'image' && !draft.image) {
+      toast.error(t('manager.onprem.cards.imageRequired'));
+      return;
+    }
+    const { id } = draft;
+    const input = cardInput(draft);
     setSaving(true);
     try {
       if (id) await updateCard(id, input); else await createCard(input);
@@ -71,7 +95,7 @@ export function LinkCardsPanel() {
       title={t('manager.onprem.cards.title')}
       description={t('manager.onprem.cards.description')}
       actions={!draft ? (
-        <button type="button" disabled={pages.length === 0} onClick={() => setDraft({ id: null, ...emptyCard(cards.length + 1) })} className="btn-hire-me flex items-center gap-2 px-5 py-2 text-sm disabled:opacity-50">
+        <button type="button" disabled={pages.length === 0} onClick={() => setDraft({ id: null, ...emptyCard(cards.length + 1), style: 'icon' })} className="btn-hire-me flex items-center gap-2 px-5 py-2 text-sm disabled:opacity-50">
           <HugeiconsIcon icon={Add01Icon} className="size-4" />
           {t('manager.onprem.cards.add')}
         </button>
@@ -104,23 +128,51 @@ export function LinkCardsPanel() {
                 ))}
               </select>
             </Field>
-            <Field label={t('manager.onprem.cards.icon')}>
-              <input value={draft.icon} maxLength={8} placeholder="📘" onChange={(event) => update({ icon: event.target.value })} className={cn(inputClass, 'w-24 text-center text-lg')} />
-            </Field>
-            <Field label={t('manager.onprem.cards.color')}>
-              <div className="flex flex-wrap items-center gap-2">
-                {COLORS.map((color) => (
+            <div className="space-y-1.5 sm:col-span-2">
+              <span className="block text-xs font-bold text-[var(--text-secondary)]">{t('manager.onprem.cards.style')}</span>
+              <div role="radiogroup" aria-label={t('manager.onprem.cards.style')} className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1">
+                {(['icon', 'image'] as const).map((style) => (
                   <button
-                    key={color || 'accent'}
+                    key={style}
                     type="button"
-                    aria-label={color || 'accent'}
-                    onClick={() => update({ color })}
-                    className={cn('size-7 rounded-full border-2', draft.color === color ? 'border-[var(--text-primary)]' : 'border-transparent')}
-                    style={{ background: color || 'var(--primary-accent)' }}
-                  />
+                    role="radio"
+                    aria-checked={draft.style === style}
+                    onClick={() => update({ style })}
+                    className={cn(
+                      'rounded-full px-4 py-1.5 text-sm font-semibold transition-colors',
+                      draft.style === style ? 'bg-[var(--primary-accent)] text-[var(--accent-contrast)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                    )}
+                  >
+                    {t(style === 'icon' ? 'manager.onprem.cards.styleIcon' : 'manager.onprem.cards.styleImage')}
+                  </button>
                 ))}
               </div>
-            </Field>
+            </div>
+            {draft.style === 'icon' ? (
+              <>
+                <Field label={t('manager.onprem.cards.icon')}>
+                  <input value={draft.icon} maxLength={8} placeholder="📘" onChange={(event) => update({ icon: event.target.value })} className={cn(inputClass, 'w-24 text-center text-lg')} />
+                </Field>
+                <Field label={t('manager.onprem.cards.color')}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {COLORS.map((color) => (
+                      <button
+                        key={color || 'accent'}
+                        type="button"
+                        aria-label={color || 'accent'}
+                        onClick={() => update({ color })}
+                        className={cn('size-7 rounded-full border-2', draft.color === color ? 'border-[var(--text-primary)]' : 'border-transparent')}
+                        style={{ background: color || 'var(--primary-accent)' }}
+                      />
+                    ))}
+                  </div>
+                </Field>
+              </>
+            ) : (
+              <div className="sm:col-span-2">
+                <FileUploadZone value={draft.image} onChange={(dataUrl) => { void setBackground(dataUrl); }} label={t('manager.onprem.cards.uploadImage')} maxSize={5} />
+              </div>
+            )}
             <div className="flex gap-2 sm:col-span-2">
               <button type="button" onClick={save} disabled={saving} className="btn-hire-me px-5 py-2 text-sm disabled:opacity-50">{saving ? t('manager.onprem.saving') : t('manager.onprem.save')}</button>
               <button type="button" onClick={() => setDraft(null)} className="btn-secondary px-4 py-2 text-sm">{t('manager.onprem.cancel')}</button>
@@ -128,7 +180,7 @@ export function LinkCardsPanel() {
           </div>
           <div className="space-y-2">
             <span className="block text-xs font-bold text-[var(--text-secondary)]">{t('manager.onprem.accent.preview')}</span>
-            <OnPremLinkCard card={{ ...draft, id: 'preview' }} pageType={draftPage?.type} />
+            <OnPremLinkCard card={{ ...cardInput(draft), id: 'preview' }} pageType={draftPage?.type} />
           </div>
         </div>
       ) : null}
@@ -141,7 +193,11 @@ export function LinkCardsPanel() {
             const page = pagesById.get(card.pageId);
             return (
               <li key={card.id} className={cn('flex items-center gap-3 p-3', card.hidden && 'opacity-60')}>
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl text-lg" style={{ background: `color-mix(in srgb, ${card.color || 'var(--primary-accent)'} 18%, transparent)` }}>{card.icon || '🔗'}</span>
+                {card.image ? (
+                  <img src={card.image} alt="" className="size-10 shrink-0 rounded-xl object-cover" />
+                ) : (
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl text-lg" style={{ background: `color-mix(in srgb, ${card.color || 'var(--primary-accent)'} 18%, transparent)` }}>{card.icon || '🔗'}</span>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-[var(--text-primary)]" dir="auto">{cardTitle(card, locale)}</p>
                   <p className="truncate text-xs text-[var(--text-secondary)]" dir="auto">→ {page?.title ?? '—'}</p>
@@ -152,7 +208,7 @@ export function LinkCardsPanel() {
                   <IconButton label={t('manager.onprem.moveUp')} icon={ArrowUp01Icon} disabled={index === 0} onClick={() => move(index, -1)} />
                   <IconButton label={t('manager.onprem.moveDown')} icon={ArrowDown01Icon} disabled={index === cards.length - 1} onClick={() => move(index, 1)} />
                   <IconButton label={t('manager.onprem.hidden')} icon={card.hidden ? ViewOffIcon : EyeIcon} onClick={() => { void updateCard(card.id, { hidden: !card.hidden }).catch(() => toast.error(t('manager.onprem.saveFailed'))); }} />
-                  <IconButton label={t('manager.onprem.edit')} icon={Edit02Icon} onClick={() => { const { id, ...rest } = card; setDraft({ id, ...rest }); }} />
+                  <IconButton label={t('manager.onprem.edit')} icon={Edit02Icon} onClick={() => setDraft(draftFromCard(card))} />
                   <IconButton label={confirmDelete === card.id ? t('manager.onprem.confirmDelete') : t('manager.onprem.delete')} icon={Delete02Icon} danger={confirmDelete === card.id} onClick={() => remove(card)} />
                 </div>
               </li>

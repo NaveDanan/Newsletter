@@ -280,8 +280,9 @@ function AppRoutes() {
     return () => window.clearTimeout(timeout);
   }, [searchQuery]);
   const homeEdition: NewsletterEdition = currentRoute.edition ?? defaultEdition;
-  const [badgeFilter, setBadgeFilter] = useState('');
-  const feedBadge = homeEdition === 'onprem' ? badgeFilter : '';
+  const [badgeFilter, setBadgeFilter] = useState<string[]>([]);
+  // Sorted, so the same selection always reads the same cached feed page.
+  const feedBadge = homeEdition === 'onprem' ? [...badgeFilter].sort().join(',') : '';
   const feed = useNewsletterFeed({ search: debouncedSearch, tab: feedTab, edition: homeEdition, badge: feedBadge }, currentRoute.view === 'home');
   const areNewslettersLoaded = currentRoute.view === 'home' ? !feed.isLoading : isArticleOrManagerLoaded;
   const recentNewsletters = useMemo(() => feedTab === 'latest' && !debouncedSearch && !feedBadge ? feed.newsletters : getCachedNewsletterFeed({ edition: homeEdition })?.items ?? [], [debouncedSearch, feed.newsletters, feedBadge, feedTab, homeEdition]);
@@ -540,7 +541,7 @@ function AppRoutes() {
 
   const handleEditionChange = (edition: NewsletterEdition) => {
     setSearchQuery('');
-    setBadgeFilter('');
+    setBadgeFilter([]);
     navigateTo(editionPath(edition));
   };
 
@@ -1092,7 +1093,7 @@ function AppRoutes() {
           {!isSearchActive && homeEdition === 'onprem' ? (
             <OnPremHero
               name={editionName(editionSettings, 'onprem', locale)}
-              featuredNewsletter={badgeFilter ? null : publishedNewsletters[0] ?? null}
+              featuredNewsletter={badgeFilter.length > 0 ? null : publishedNewsletters[0] ?? null}
               onArticleClick={handleArticleClick}
               onArticleIntent={handleArticleIntent}
             />
@@ -1165,7 +1166,7 @@ function AppRoutes() {
                   error={feed.error}
                   onLoadMore={feed.loadMore}
                   onRetry={feed.retry}
-                  emptyMessage={isSearchActive ? t('app.search.noMatchesTitle') : homeEdition === 'onprem' ? t(badgeFilter ? 'onprem.emptyFiltered' : 'onprem.empty') : undefined}
+                  emptyMessage={isSearchActive ? t('app.search.noMatchesTitle') : homeEdition === 'onprem' ? t(badgeFilter.length > 0 ? 'onprem.emptyFiltered' : 'onprem.empty') : undefined}
                   onArticleClick={handleArticleClick}
                   onArticleIntent={handleArticleIntent}
                 />

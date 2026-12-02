@@ -7,7 +7,13 @@ import { cachedRead, peekRead, readCache, readScope } from './read-cache';
 
 export const NEWSLETTER_BATCH_SIZE = 10;
 export type NewsletterFeedTab = 'latest' | 'top' | 'discussions' | 'bookmarks';
-export interface NewsletterFeedQuery { search?: string; tab?: NewsletterFeedTab; edition?: NewsletterEdition; badge?: string }
+export interface NewsletterFeedQuery {
+  search?: string;
+  tab?: NewsletterFeedTab;
+  edition?: NewsletterEdition;
+  /** Comma-separated On-Prem division/field ids; see the `badge` filter in api-manager.js. */
+  badge?: string;
+}
 export interface NewsletterFeedPage {
   items: Newsletter[];
   nextPage: number;

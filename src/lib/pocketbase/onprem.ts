@@ -89,6 +89,7 @@ function mapBadge(record: RecordModel): OnPremBadge {
     nameHe: asString(record['nameHe']),
     nameEn: asString(record['nameEn']),
     imageUrl: fileUrl(record, asString(record['image'])),
+    divisionId: record['kind'] === 'field' ? asString(record['divisionId']) : '',
     hidden: Boolean(record['hidden']),
     order: typeof record['order'] === 'number' ? record['order'] : 0,
   };
@@ -111,6 +112,7 @@ export interface BadgeInput {
   kind: BadgeKind;
   nameHe: string;
   nameEn: string;
+  divisionId: string;
   hidden: boolean;
   order: number;
   image?: File | null;
@@ -121,6 +123,7 @@ function badgeFormData(input: Partial<BadgeInput>): FormData {
   if (input.kind) data.append('kind', input.kind);
   if (input.nameHe !== undefined) data.append('nameHe', input.nameHe.trim());
   if (input.nameEn !== undefined) data.append('nameEn', input.nameEn.trim());
+  if (input.divisionId !== undefined) data.append('divisionId', input.divisionId);
   if (input.hidden !== undefined) data.append('hidden', String(input.hidden));
   if (input.order !== undefined) data.append('order', String(input.order));
   if (input.image) data.append('image', input.image);

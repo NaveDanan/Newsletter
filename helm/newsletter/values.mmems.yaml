@@ -3,7 +3,7 @@ fullnameOverride: newsletter
 replicaCount: 1
 image:
   repository: artifactory.rafael.co.il/mems-docker-local-ww/danan/newsletter
-  tag: 1.0.33-nightly-02122026-09-45-7419df2
+  tag: 1.0.33-nightly-10122026-17-53-4e33efc
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - name: nave-pull-secret

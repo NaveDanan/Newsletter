@@ -3,9 +3,11 @@ package filesystem
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"math"
 	"testing"
 )
 
@@ -39,7 +41,10 @@ func TestNewsletterThumbnailResize(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			thumb := resizeThumbnail(src, tc.width, tc.height, tc.mode)
+			thumb, err := resizeThumbnail(src, tc.width, tc.height, tc.mode)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if want := image.Rect(0, 0, tc.wantW, tc.wantH); thumb.Bounds() != want {
 				t.Fatalf("bounds = %v, want %v", thumb.Bounds(), want)
 			}
@@ -47,6 +52,44 @@ func TestNewsletterThumbnailResize(t *testing.T) {
 				t.Fatalf("top left = %v, want %v", got, tc.wantColor)
 			}
 		})
+	}
+}
+
+func TestNewsletterThumbnailOutputLimit(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 12))
+	for _, size := range []image.Point{
+		{X: maxThumbnailDimension + 1, Y: 1},
+		{X: maxThumbnailDimension, Y: maxThumbnailDimension},
+		{X: maxThumbnailDimension / 2}, // inferred height exceeds the dimension limit
+	} {
+		if _, err := resizeThumbnail(src, size.X, size.Y, ""); !errors.Is(err, errThumbnailSize) {
+			t.Errorf("resize %v returned %v, want %v", size, err, errThumbnailSize)
+		}
+	}
+}
+
+func TestNewsletterThumbnailSmallCropKeepsAspectRatio(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 3))
+	for y, value := range []uint8{0, 120, 240} {
+		for x := 0; x < 4; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{R: value, A: 255})
+		}
+	}
+	full, err := resizeThumbnail(src, 160, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Bounds().Dy() != 120 {
+		t.Fatalf("full-height resize is %d pixels high, want 120", full.Bounds().Dy())
+	}
+	crop, err := resizeThumbnail(src, 160, 90, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []int{20, 45, 80} {
+		if got, want := crop.NRGBAAt(0, row).R, full.NRGBAAt(0, row).R; math.Abs(float64(got)-float64(want)) > 1 {
+			t.Errorf("row %d red channel is %d, want %d", row, got, want)
+		}
 	}
 }
 
@@ -94,7 +137,7 @@ func TestNewsletterThumbnailJPEGOrientation(t *testing.T) {
 		jpg.Write(payload.Bytes())
 		jpg.Write(baseJPEG[2:])
 
-		img, err := decodeThumbnailSource(bytes.NewReader(jpg.Bytes()), "jpeg")
+		img, err := decodeThumbnailSource(&jpg, "jpeg")
 		if err != nil {
 			t.Fatalf("orientation %d: %v", flag, err)
 		}

@@ -174,7 +174,8 @@ try {
   const status = '/api/v1/authoring/status';
   assert.deepEqual(await send(authoring, status), { gantt: true });
   assert.deepEqual(await send(authorOnly, status), { gantt: false });
-  await assert.rejects(send(clients.manager, status), denied(401));
+  const sessionRequest = await fetch(origin + status, { headers: { Authorization: clients.manager.authStore.token } });
+  assert.equal(sessionRequest.status, 401, 'a browser session cannot use the token-only status endpoint');
   await assert.rejects(send(token, status), denied(401));
   await assert.rejects(send(authorOnly, '/api/projects'), denied(403));
   await assert.rejects(send(authoring, '/api/community/me'), denied(403));

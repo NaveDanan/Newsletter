@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import PocketBase, { BaseAuthStore } from 'pocketbase';
 import ts from 'typescript';
 import { resolveOidcEndpoints } from '../../scripts/pocketbase/oidc-config.mjs';
 
@@ -49,6 +50,41 @@ function harness({ storage = new Map(), path = '/community/post/one?view=all#rep
   };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a late anonymous 401 preserves the browser session established after the request', async () => {
+  const source = ts.transpileModule(readFileSync('src/lib/pocketbase/client.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  const exports = {};
+  const storage = new Map();
+  class BrowserClient extends PocketBase {
+    constructor(url) { super(url, new BaseAuthStore()); }
+  }
+  const dependencies = {
+    pocketbase: BrowserClient,
+    '@/lib/bootLogger': { bootLogger: { step() {}, debug() {} } },
+    '@/lib/runtime-config': { getPocketBaseUrl: () => 'https://newsletter.example' },
+  };
+  vm.runInNewContext(source, {
+    exports,
+    require: (id) => dependencies[id],
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  });
+  const client = exports.getPocketBase();
+  let respond;
+  const response = new Promise((resolve) => { respond = resolve; });
+  const request = client.send('/api/notifications/preferences', { fetch: () => response });
+  client.authStore.save('current-session', { id: 'current-account' });
+  respond(Response.json({ message: 'Authentication required' }, { status: 401 }));
+
+  await assert.rejects(request, { status: 401 });
+  assert.equal(client.authStore.token, 'current-session');
+  assert.equal(JSON.parse(storage.get('pb_auth')).model.id, 'current-account');
+});
 
 test('automatic SSO runs in a hidden frame, keeps the entry page, and uses PKCE', async () => {
   const h = harness();

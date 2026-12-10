@@ -197,10 +197,20 @@ env:
 
 Only set it to `true` if you explicitly want startup to drop and recreate the app collections.
 
-## Post-Deploy PocketBase Migration
+## Upgrade and Roll Back PocketBase
+
+The image starts PocketBase 0.40.6 and upgrades the database on startup. For an existing installation, complete these steps before changing the image tag or syncing ArgoCD.
+
+1. Pause user writes and scheduled jobs. Record the current image digest, Helm values, and PVC.
+2. Use the current PocketBase admin UI under **Settings → Backups** to create and download a backup. Store it outside the cluster, verify its checksum after transfer, and test restoring it with the previous image on a separate PVC. Back up external file storage separately if configured.
+3. Keep the backup until the upgraded instance passes its checks. For MMEMS, the existing upgrade wizard creates the backup, copies it off the cluster, and verifies its checksum. [MMEMS deployment guide](../deploy/mmems/README.md)
+
+To roll back across PocketBase versions, stop the upgraded instance and preserve its PVC. Restore the pre-upgrade backup on a separate PVC using the previous image, then point the deployment at that image and the restored PVC. Verify the restored records and uploads before reopening writes. If the upgraded instance already accepted writes, preserve and reconcile them before switching traffic.
+
+### Post-Deploy Application Migration
 
 When updating an existing ArgoCD deployment, keep `env.pocketbaseRecreateCollections: false`.
-After the new pod is running, execute the idempotent migration once against the live pod:
+After the backup is verified and the new pod is running, execute the idempotent migration once against the live pod:
 
 ```bash
 kubectl exec -n newsletter deploy/newsletter -- node /app/scripts/migrate-pocketbase-data.mjs

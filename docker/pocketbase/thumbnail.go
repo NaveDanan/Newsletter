@@ -2,7 +2,9 @@ package filesystem
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
@@ -17,13 +19,22 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-func decodeThumbnailSource(r io.ReadSeeker, format string) (image.Image, error) {
+const (
+	maxJPEGMetadataBytes     = 1 << 20
+	maxThumbnailDimension    = 8192
+	maxThumbnailPixels       = 16 << 20
+	maxThumbnailKernelPixels = 1 << 20
+)
+
+var errThumbnailSize = errors.New("thumbnail dimensions exceed the output limit")
+
+func decodeThumbnailSource(r io.Reader, format string) (image.Image, error) {
 	var orientation uint16
 	if format == "jpeg" {
-		orientation = readJPEGOrientation(r)
-		if _, err := r.Seek(0, io.SeekStart); err != nil {
-			return nil, err
-		}
+		// Replay the JPEG header without reopening the file in object storage.
+		var prefix bytes.Buffer
+		orientation = readJPEGOrientation(io.TeeReader(io.LimitReader(r, maxJPEGMetadataBytes), &prefix))
+		r = io.MultiReader(&prefix, r)
 	}
 
 	img, _, err := image.Decode(r)
@@ -152,16 +163,24 @@ func (img orientedThumbnail) At(x, y int) color.Color {
 	return img.Image.At(bounds.Min.X+x, bounds.Min.Y+y)
 }
 
-func resizeThumbnail(img image.Image, width, height int, mode string) *image.NRGBA {
+func resizeThumbnail(img image.Image, width, height int, mode string) (*image.NRGBA, error) {
 	source := img.Bounds()
+	if source.Empty() || width < 0 || height < 0 || (width == 0 && height == 0) {
+		return nil, errors.New("invalid thumbnail dimensions")
+	}
+	if width > maxThumbnailDimension || height > maxThumbnailDimension {
+		return nil, errThumbnailSize
+	}
+
 	srcWidth, srcHeight := float64(source.Dx()), float64(source.Dy())
 	scaleToPixels := func(value float64) int { return max(1, int(math.Round(value))) }
+	var fillSmallSource bool
 
 	switch {
 	case width == 0:
-		width = scaleToPixels(float64(height) * srcWidth / srcHeight)
+		width = scaleToPixels(min(float64(maxThumbnailDimension+1), float64(height)*srcWidth/srcHeight))
 	case height == 0:
-		height = scaleToPixels(float64(width) * srcHeight / srcWidth)
+		height = scaleToPixels(min(float64(maxThumbnailDimension+1), float64(width)*srcHeight/srcWidth))
 	case mode == "f":
 		if source.Dx() <= width && source.Dy() <= height {
 			width, height = source.Dx(), source.Dy()
@@ -170,22 +189,48 @@ func resizeThumbnail(img image.Image, width, height int, mode string) *image.NRG
 		} else {
 			width = max(1, int(float64(height)*srcWidth/srcHeight))
 		}
+	case source.Dx() < 100 && source.Dy() < 100:
+		fillSmallSource = true
 	default:
-		cropWidth := min(source.Dx(), scaleToPixels(srcHeight*float64(width)/float64(height)))
-		cropHeight := min(source.Dy(), scaleToPixels(srcWidth*float64(height)/float64(width)))
-		left, top := (source.Dx()-cropWidth)/2, (source.Dy()-cropHeight)/2
-		switch mode {
-		case "t":
-			top = 0
-		case "b":
-			top = source.Dy() - cropHeight
-		}
-		source = image.Rect(left, top, left+cropWidth, top+cropHeight).Add(source.Min)
+		cropWidth := scaleToPixels(min(srcWidth, srcHeight*float64(width)/float64(height)))
+		cropHeight := scaleToPixels(min(srcHeight, srcWidth*float64(height)/float64(width)))
+		offset := thumbnailCropOffset(source.Dx()-cropWidth, source.Dy()-cropHeight, mode)
+		source = image.Rect(0, 0, cropWidth, cropHeight).Add(source.Min.Add(offset))
+	}
+	if width > maxThumbnailDimension || height > maxThumbnailDimension || width > maxThumbnailPixels/height {
+		return nil, errThumbnailSize
 	}
 
 	thumb := image.NewNRGBA(image.Rect(0, 0, width, height))
-	draw.BiLinear.Scale(thumb, thumb.Bounds(), img, source, draw.Src, nil)
-	return thumb
+	switch {
+	case fillSmallSource:
+		// Scale before clipping small images to avoid rounding a source crop down to a few pixels.
+		// Drawing into the clipped destination avoids allocating a larger intermediate image.
+		scale := max(float64(width)/srcWidth, float64(height)/srcHeight)
+		scaledWidth, scaledHeight := scaleToPixels(srcWidth*scale), scaleToPixels(srcHeight*scale)
+		offset := thumbnailCropOffset(scaledWidth-width, scaledHeight-height, mode)
+		scaled := image.Rect(0, 0, scaledWidth, scaledHeight).Sub(offset)
+		draw.ApproxBiLinear.Scale(thumb, scaled, img, source, draw.Src, nil)
+	case source.Size() == thumb.Bounds().Size():
+		draw.Copy(thumb, image.Point{}, img, source, draw.Src, nil)
+	case width > maxThumbnailKernelPixels/source.Dy() || max(source.Dx(), source.Dy()) > 1<<16:
+		// BiLinear uses a float64 buffer across the destination width and source height.
+		draw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), img, source, draw.Src, nil)
+	default:
+		draw.BiLinear.Scale(thumb, thumb.Bounds(), img, source, draw.Src, nil)
+	}
+	return thumb, nil
+}
+
+func thumbnailCropOffset(extraWidth, extraHeight int, mode string) image.Point {
+	top := extraHeight / 2
+	switch mode {
+	case "t":
+		top = 0
+	case "b":
+		top = extraHeight
+	}
+	return image.Pt(extraWidth/2, top)
 }
 
 func thumbnailEncoder(contentType string) (string, func(io.Writer, image.Image) error) {

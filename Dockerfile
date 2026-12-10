@@ -96,11 +96,22 @@ RUN apk add --no-cache imagemagick imagemagick-heic imagemagick-jp2 \
   && soffice --headless --version
 
 COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-build /usr/local/LICENSE /usr/local/share/licenses/nodejs/LICENSE
 COPY --from=pdf-build /src/build/utils/pdftoppm /usr/local/bin/pdftoppm
 COPY --from=pdf-build /src/COPYING /usr/local/share/licenses/poppler/COPYING
 COPY --from=runtime-deps /runtime/node_modules ./node_modules
 COPY package.json LICENSE ./
-COPY scripts ./scripts
+COPY scripts/pocketbase/ ./scripts/pocketbase/
+COPY scripts/ensure-pocketbase-admin.mjs \
+     scripts/migrate-pocketbase-data.mjs \
+     scripts/repair-imported-newsletter-dates.mjs \
+     scripts/set-pocketbase-user-role.mjs \
+     scripts/setup-pocketbase-collections.mjs \
+     scripts/sync-navigation-dropdowns.mjs \
+     scripts/sync-pocketbase-app-schema.mjs \
+     scripts/sync-pocketbase-mail-settings.mjs \
+     scripts/sync-pocketbase-oidc-settings.mjs \
+     scripts/sync-pocketbase-users-schema.mjs ./scripts/
 COPY docker/entrypoint.sh ./docker/
 COPY docker/imagemagick/ ./docker/imagemagick/
 COPY docker/imagemagick-email/ ./docker/imagemagick-email/

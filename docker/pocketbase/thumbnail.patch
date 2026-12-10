@@ -6,16 +6,24 @@
 -
 -	// manually register the webp decoder because disintegration/imaging does not support webp
 -	_ "golang.org/x/image/webp"
-@@ -650 +646 @@
+@@ -634,2 +630,5 @@
+-	width, _ := strconv.Atoi(sizeParts[1])
+-	height, _ := strconv.Atoi(sizeParts[2])
++	width, widthErr := strconv.Atoi(sizeParts[1])
++	height, heightErr := strconv.Atoi(sizeParts[2])
++	if widthErr != nil || heightErr != nil {
++		return errThumbnailSize
++	}
+@@ -650 +649 @@
 -	config, _, err := image.DecodeConfig(r)
 +	config, format, err := image.DecodeConfig(r)
-@@ -671,3 +667,2 @@
+@@ -671,3 +670,2 @@
 -	// create imaging object from the original reader
 -	// (note: only the first frame for animated image formats)
 -	img, decodeErr := imaging.Decode(r, imaging.AutoOrientation(true))
 +	// Only the first frame is used for animated formats.
 +	img, decodeErr := decodeThumbnailSource(r, format)
-@@ -677,45 +672,3 @@
+@@ -677,44 +675,3 @@
 -
 -	var thumbImg *image.NRGBA
 -
@@ -60,10 +68,12 @@
 -		// fallback to PNG (this includes webp!)
 -		opts.ContentType = "image/png"
 -		format = imaging.PNG
--	}
-+	thumbImg := resizeThumbnail(img, width, height, resizeType)
++	thumbImg, err := resizeThumbnail(img, width, height, resizeType)
++	if err != nil {
++		return err
+@@ -721,0 +679,2 @@
 +	contentType, encode := thumbnailEncoder(r.ContentType())
 +	opts := &blob.WriterOptions{ContentType: contentType}
-@@ -730 +683 @@
+@@ -730 +689 @@
 -	err = imaging.Encode(w, thumbImg, format)
 +	err = encode(w, thumbImg)

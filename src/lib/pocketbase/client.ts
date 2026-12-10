@@ -49,7 +49,8 @@ export function getPocketBase(): PocketBase {
     bootLogger.step('pocketbase', 'Creating PocketBase client', {
       url: currentUrl,
     });
-    pb = new PocketBase(currentUrl);
+    // A request sent before sign-in can return 401 after the new session is stored.
+    pb = new PocketBase(currentUrl).autoClearAuthStore(false);
 
     const authData = localStorage.getItem(AUTH_STORAGE_KEY);
     if (authData) {

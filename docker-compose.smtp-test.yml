@@ -4,8 +4,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      additional_contexts:
-        pocketbase-dist: ${POCKETBASE_DIST_DIR}
     depends_on:
       - mailpit
     environment:

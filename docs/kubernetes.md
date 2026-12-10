@@ -9,12 +9,12 @@ The chart is in `helm/newsletter`.
 
 ## Important Constraint
 
-Helm deploys a prebuilt container image. It does not build the Docker image from your local PocketBase folder.
+Helm deploys a prebuilt container image. The Docker build compiles the pinned PocketBase release.
 
 Build and push the image first, then point the chart to that image:
 
 ```bash
-docker build --build-context pocketbase-dist=C:/Users/naved/Downloads/pocketbase_0.36.9_linux_amd64 -t registry.example.com/newsletter:2026.04.12 .
+docker build -t registry.example.com/newsletter:2026.04.12 .
 docker push registry.example.com/newsletter:2026.04.12
 ```
 

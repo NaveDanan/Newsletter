@@ -42,14 +42,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getRequiredEnv(name) {
-  const value = env[name]?.trim();
-  if (!value) {
-    throw new Error(`${name} is required for Docker image build/testing.`);
-  }
-  return value;
-}
-
 async function waitFor(description, fn, timeoutMs = 120000) {
   const started = Date.now();
   let lastError;
@@ -430,25 +422,10 @@ async function verifyFrontend(frontendUrl) {
 }
 
 async function main() {
-  const pocketbaseDistDir = getRequiredEnv('POCKETBASE_DIST_DIR');
-  if (!fs.existsSync(path.join(pocketbaseDistDir, 'pocketbase'))) {
-    throw new Error(`POCKETBASE_DIST_DIR must contain a Linux PocketBase binary: ${pocketbaseDistDir}`);
-  }
-
   if (skipBuild) {
     console.log(`Skipping Docker build; testing existing image ${image}.`);
   } else {
-    console.log(`Building Docker image ${image} with PocketBase from ${pocketbaseDistDir}...`);
-    run('docker', [
-      'buildx',
-      'build',
-      '--load',
-      '--build-context',
-      `pocketbase-dist=${pocketbaseDistDir}`,
-      '-t',
-      image,
-      '.',
-    ]);
+    run(process.execPath, ['scripts/build-docker-image.mjs']);
   }
 
   try {

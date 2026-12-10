@@ -91,18 +91,17 @@ npm run build
 This repo includes a single-container setup that serves the React frontend on port `8080` and PocketBase, including its dashboard UI at `/_/`, on port `8090`.
 
 1. Copy `.env.docker.example` to `.env` or another env file consumed by Docker Compose.
-2. Set `POCKETBASE_DIST_DIR` to the extracted Linux PocketBase folder.
-3. Set the required superuser and optional app admin credentials.
-4. Build and run:
+2. Set the required superuser and optional app admin credentials.
+3. Build and run:
 
 ```bash
 docker compose --env-file .env up --build
 ```
 
-If you prefer building and running directly without Compose, use the PocketBase build context explicitly and pass the Docker env file at runtime:
+The Docker build compiles the pinned PocketBase release. To build directly and pass the Docker env file at runtime, use:
 
 ```bash
-docker build --build-context pocketbase-dist='C:/Users/naved/Downloads/pocketbase_0.36.9_linux_amd64' -t newsletter:test-rebuild -f Dockerfile .
+docker build -t newsletter:test-rebuild .
 ```
 ```bash
 docker stop newsletter-app && docker rm newsletter-app
@@ -112,6 +111,8 @@ docker run -d --name newsletter-app --env-file .env.docker.example -p 8080:8080 
 ```
 
 The `--mount` path should point to your existing PocketBase `pb_data` directory if you want the rebuilt container to keep all existing projects, newsletters, and auth data. If you use a new empty directory, the app will start with a fresh PocketBase dataset.
+
+When upgrading from PocketBase 0.36.x, test the upgrade on a backup copy of `pb_data` before starting the new image against production data.
 
 Frontend: `http://localhost:8080`
 PocketBase UI: `http://localhost:8090/_/`

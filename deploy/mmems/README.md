@@ -2,11 +2,13 @@
 
 The application is managed by the ArgoCD Application `newsletter` in `argocd`. Its chart reads `helm/newsletter/values.mmems.yaml` from the `gantt-editor` branch. Sync is manual and does not prune retained data.
 
-- Site: http://10.40.240.3:32280
-- PocketBase administration: http://10.40.240.3:32290/_/
+- Site: http://10.40.240.5:32280
+- PocketBase administration: http://10.40.240.5:32290/_/
 - Namespace and Deployment: `newsletter`
 - Credentials: externally provisioned Secret `newsletter-env`, never Git values
 - Data: `newsletter-pb-data`, 5Gi, RWO, `newsletter-longhorn`, Retain
+
+Newsletter is pinned to `mmems-real02` while it holds the only usable replica. The Longhorn engine lost its connection to that replica with Newsletter on `mmems-real01`.
 
 The storage class uses the existing Longhorn driver with two replicas and selects disks tagged `newsletter`. Each node has a local ext4 directory at `/home/longhorn-newsletter`, registered as Longhorn disk `newsletter-local`. Each reserves 80Gi from Longhorn scheduling on the shared root filesystem. These are directories on existing disks; no filesystem formatting is required. Monitor actual root filesystem usage independently of Longhorn's scheduling reservation.
 

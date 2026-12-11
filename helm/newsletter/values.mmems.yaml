@@ -7,6 +7,9 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - name: nave-pull-secret
+# Keep PocketBase on the node with its currently usable Longhorn replica.
+nodeSelector:
+  kubernetes.io/hostname: mmems-real02
 credentials:
   existingSecret: newsletter-env
 service:
@@ -23,8 +26,8 @@ persistence:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     helm.sh/resource-policy: keep
 env:
-  appPublicUrl: http://10.40.240.3:32280
-  pocketbasePublicUrl: http://10.40.240.3:32290
+  appPublicUrl: http://10.40.240.5:32280
+  pocketbasePublicUrl: http://10.40.240.5:32290
   pocketbaseRecreateCollections: false
   pocketbaseSmtpEnabled: false
   newsletterSsoAutoLogin: true
